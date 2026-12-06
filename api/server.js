@@ -17,46 +17,33 @@ const execAsync = promisify(exec);
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: '*' }
-});
+const io = new Server(server, { cors: { origin: '*' } });
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.MANAGER_PORT || 3000;
 const REPO_ROOT = path.resolve(__dirname, '..');
+
+// Ubuntu host configuration from .env
+const UBUNTU_HOST = process.env.UBUNTU_HOST || '192.168.1.35';
+const UBUNTU_USER = process.env.UBUNTU_USER || 'root';
+const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519';
+const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
+
+// Docker directories on Ubuntu
+const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
+const OLLAMA_DIR = process.env.OLLAMA_DIR || '/srv/ollama';
+const PAPERLESS_DIR = process.env.PAPERLESS_DIR || '/srv/paperless';
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../ui/dist')));
 
-// Store application state
-const appState = new Map();
-const initializeAppState = () => {
-  appState.set('frigate', { running: false, status: 'unknown', lastCheck: null });
-  appState.set('ollama', { running: false, status: 'unknown', lastCheck: null });
-  appState.set('paperless', { running: false, status: 'unknown', lastCheck: null });
-};
-
-// Check if Docker container is running
-const checkContainerStatus = async (containerName) => {
-  try {
-    const { stdout } = await execAsync(`docker ps --filter "name=${containerName}" --format "{{.State}}"`);
-    return stdout.trim() === 'running';
-  } catch (error) {
-    console.error(`Error checking ${containerName}:`, error);
-    return false;
-  }
-};
-
-// Execute command with real-time output streaming
-const executeCommand = async (command, options = {}) => {
+// Execute SSH command on Ubuntu host
+const executeSSHCommand = async (command) => {
   return new Promise((resolve, reject) => {
-    const childProcess = exec(command, {
-      cwd: REPO_ROOT,
-      maxBuffer: 10 * 1024 * 1024,
-      ...options
-    });
-
+    const sshCmd = `ssh -i ${UBUNTU_SSH_KEY} -p ${UBUNTU_PORT} ${UBUNTU_USER}@${UBUNTU_HOST} "${command.replace(/"/g, '\\"')}"`;
+    
+    const childProcess = exec(sshCmd, { maxBuffer: 10 * 1024 * 1024 });
     let stdout = '';
     let stderr = '';
 
@@ -74,53 +61,68 @@ const executeCommand = async (command, options = {}) => {
       if (code === 0) {
         resolve({ stdout, stderr, code });
       } else {
-        reject(new Error(`Command failed with code ${code}: ${stderr}`));
+        reject(new Error(`SSH command failed: ${stderr || stdout}`));
       }
     });
   });
 };
 
+// Check if Docker container is running on Ubuntu
+const checkContainerStatus = async (containerName) => {
+  try {
+    const command = `docker ps --filter "name=${containerName}" --format "{{.State}}"`;
+    const { stdout } = await executeSSHCommand(command);
+    return stdout.trim() === 'running';
+  } catch (error) {
+    console.error(`Error checking ${containerName}:`, error.message);
+    return false;
+  }
+};
+
 // API Routes
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({ 
+    status: 'ok', 
+    ubuntu_host: UBUNTU_HOST,
+    ubuntu_port: UBUNTU_PORT,
+    manager_port: PORT
+  });
+});
 
 // Get application status
 app.get('/api/status', async (req, res) => {
   try {
-    const status = {};
-    for (const [app, _] of appState) {
-      status[app] = await checkContainerStatus(app);
-    }
+    const status = {
+      frigate: await checkContainerStatus('frigate'),
+      ollama: await checkContainerStatus('ollama'),
+      paperless: await checkContainerStatus('paperless')
+    };
     res.json(status);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Start application
+// Start application on Ubuntu
 app.post('/api/app/:name/start', async (req, res) => {
   const { name } = req.params;
   try {
     io.emit('command:start', { app: name });
     
-    const compose = path.join(REPO_ROOT, 'docker', name, 'compose.yml');
-    const envFile = path.join(REPO_ROOT, 'docker', name, '.env');
+    const appDirs = {
+      'frigate': FRIGATE_DIR,
+      'ollama': OLLAMA_DIR,
+      'paperless': PAPERLESS_DIR
+    };
     
-    // Check if compose file exists
-    try {
-      await fs.access(compose);
-    } catch {
-      return res.status(404).json({ error: `Application ${name} not found` });
-    }
-
-    // Build docker compose command
-    let cmd = `docker compose -f "${compose}"`;
-    if (await fs.access(envFile).then(() => true).catch(() => false)) {
-      cmd += ` --env-file "${envFile}"`;
-    }
-    cmd += ' up -d';
-
-    await executeCommand(cmd);
+    const appDir = appDirs[name];
+    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
     
-    // Wait for container to start
+    const command = `cd ${appDir} && docker compose up -d`;
+    await executeSSHCommand(command);
+    
     await new Promise(r => setTimeout(r, 2000));
     const running = await checkContainerStatus(name);
     
@@ -132,22 +134,23 @@ app.post('/api/app/:name/start', async (req, res) => {
   }
 });
 
-// Stop application
+// Stop application on Ubuntu
 app.post('/api/app/:name/stop', async (req, res) => {
   const { name } = req.params;
   try {
     io.emit('command:start', { app: name, action: 'stop' });
     
-    const compose = path.join(REPO_ROOT, 'docker', name, 'compose.yml');
-    const envFile = path.join(REPO_ROOT, 'docker', name, '.env');
+    const appDirs = {
+      'frigate': FRIGATE_DIR,
+      'ollama': OLLAMA_DIR,
+      'paperless': PAPERLESS_DIR
+    };
     
-    let cmd = `docker compose -f "${compose}"`;
-    if (await fs.access(envFile).then(() => true).catch(() => false)) {
-      cmd += ` --env-file "${envFile}"`;
-    }
-    cmd += ' down';
-
-    await executeCommand(cmd);
+    const appDir = appDirs[name];
+    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
+    
+    const command = `cd ${appDir} && docker compose down`;
+    await executeSSHCommand(command);
     
     await new Promise(r => setTimeout(r, 1000));
     const running = await checkContainerStatus(name);
@@ -160,22 +163,23 @@ app.post('/api/app/:name/stop', async (req, res) => {
   }
 });
 
-// Restart application
+// Restart application on Ubuntu
 app.post('/api/app/:name/restart', async (req, res) => {
   const { name } = req.params;
   try {
     io.emit('command:start', { app: name, action: 'restart' });
     
-    const compose = path.join(REPO_ROOT, 'docker', name, 'compose.yml');
-    const envFile = path.join(REPO_ROOT, 'docker', name, '.env');
+    const appDirs = {
+      'frigate': FRIGATE_DIR,
+      'ollama': OLLAMA_DIR,
+      'paperless': PAPERLESS_DIR
+    };
     
-    let cmd = `docker compose -f "${compose}"`;
-    if (await fs.access(envFile).then(() => true).catch(() => false)) {
-      cmd += ` --env-file "${envFile}"`;
-    }
-    cmd += ' restart';
-
-    await executeCommand(cmd);
+    const appDir = appDirs[name];
+    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
+    
+    const command = `cd ${appDir} && docker compose restart`;
+    await executeSSHCommand(command);
     
     await new Promise(r => setTimeout(r, 2000));
     const running = await checkContainerStatus(name);
@@ -188,12 +192,21 @@ app.post('/api/app/:name/restart', async (req, res) => {
   }
 });
 
-// View logs
+// View logs from Ubuntu
 app.get('/api/app/:name/logs', async (req, res) => {
   const { name } = req.params;
   try {
-    const compose = path.join(REPO_ROOT, 'docker', name, 'compose.yml');
-    const { stdout } = await execAsync(`docker compose -f "${compose}" logs --tail 100`);
+    const appDirs = {
+      'frigate': FRIGATE_DIR,
+      'ollama': OLLAMA_DIR,
+      'paperless': PAPERLESS_DIR
+    };
+    
+    const appDir = appDirs[name];
+    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
+    
+    const command = `cd ${appDir} && docker compose logs --tail 100`;
+    const { stdout } = await executeSSHCommand(command);
     res.json({ logs: stdout });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -205,14 +218,14 @@ app.post('/api/test/run', async (req, res) => {
   try {
     io.emit('test:start');
     
-    // Run Playwright tests with JSON reporter
     const reportsDir = path.join(REPO_ROOT, 'reports');
-    await executeCommand(
+    await fs.mkdir(reportsDir, { recursive: true });
+    
+    await execAsync(
       `npx playwright test --reporter=json > "${path.join(reportsDir, 'test-results.json')}"`,
-      { shell: true }
+      { shell: true, cwd: REPO_ROOT }
     );
     
-    // Read and return results
     const resultsFile = path.join(reportsDir, 'test-results.json');
     const results = JSON.parse(await fs.readFile(resultsFile, 'utf-8'));
     
@@ -235,23 +248,25 @@ app.get('/api/test/results', async (req, res) => {
   }
 });
 
-// Get test reports (HTML)
+// Serve test reports
 app.use('/reports', express.static(path.join(REPO_ROOT, 'reports')));
 
-// WebSocket for real-time updates
+// WebSocket events
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
   socket.on('disconnect', () => console.log('Client disconnected:', socket.id));
 });
 
-// Fallback to index.html for SPA
+// SPA fallback
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../ui/dist/index.html'));
 });
 
-// Initialize and start server
-initializeAppState();
+// Start server
 server.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
-  console.log(`📊 Reports available at http://localhost:${PORT}/reports`);
+  console.log(`🚀 Manager API running on http://localhost:${PORT}`);
+  console.log(`📡 Connecting to Ubuntu: ${UBUNTU_USER}@${UBUNTU_HOST}:${UBUNTU_PORT}`);
+  console.log(`🐳 Frigate: ${FRIGATE_DIR}`);
+  console.log(`🧠 Ollama: ${OLLAMA_DIR}`);
+  console.log(`📄 Paperless: ${PAPERLESS_DIR}`);
 });
