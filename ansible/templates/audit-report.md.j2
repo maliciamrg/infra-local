@@ -9,7 +9,11 @@
 | Pool | État | Taille | Utilisé | Disponible |
 |---|---|---:|---:|---:|
 {% for p in pools %}
-| {{ p.name }} | {{ p.status | default('inconnu') }} | {{ p.size | default(0) | int | filesizeformat(true) }} | {{ p.allocated | default(0) | int | filesizeformat(true) }} | {{ p.free | default(0) | int | filesizeformat(true) }} |
+{% if p is mapping %}
+| {{ p.name | default('-') }} | {{ p.status | default('inconnu') }} | {{ p.size | default(0) | int | filesizeformat(true) }} | {{ p.allocated | default(0) | int | filesizeformat(true) }} | {{ p.free | default(0) | int | filesizeformat(true) }} |
+{% else %}
+| {{ p }} | Détails indisponibles | - | - | - |
+{% endif %}
 {% endfor %}
 
 ## Datasets
@@ -17,7 +21,11 @@
 | Dataset | Type | Utilisé | Disponible | Mountpoint |
 |---|---|---:|---:|---|
 {% for d in datasets %}
-| {{ d.name }} | {{ d.type | default('') }} | {{ d.used.parsed | default('') }} | {{ d.available.parsed | default('') }} | {{ d.mountpoint.value | default('') }} |
+{% if d is mapping %}
+| {{ d.name | default('-') }} | {{ d.type | default('') }} | {{ d.used.parsed | default('') }} | {{ d.available.parsed | default('') }} | {{ d.mountpoint.value | default('') }} |
+{% else %}
+| {{ d }} | Détails indisponibles | - | - | - |
+{% endif %}
 {% endfor %}
 
 ## Partages SMB
@@ -25,7 +33,11 @@
 | Nom | Chemin | Activé | Lecture seule |
 |---|---|---:|---:|
 {% for s in smb_shares %}
-| {{ s.name }} | {{ s.path }} | {{ 'Oui' if s.enabled else 'Non' }} | {{ 'Oui' if s.ro | default(false) else 'Non' }} |
+{% if s is mapping %}
+| {{ s.name | default('-') }} | {{ s.path | default('-') }} | {{ 'Oui' if s.enabled else 'Non' }} | {{ 'Oui' if s.ro | default(false) else 'Non' }} |
+{% else %}
+| {{ s }} | - | - | - |
+{% endif %}
 {% endfor %}
 
 ## Partages NFS

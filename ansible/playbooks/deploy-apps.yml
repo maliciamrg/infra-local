@@ -4,9 +4,14 @@
   hosts: ubuntu
   become: true
 
+  vars_files:
+    - ../group_vars/ubuntu-server/vault.yml
+
   vars:
     project_dir: "{{ playbook_dir }}/../../"
-    deploy_frigate: false
+    deploy_frigate: true
+    frigate_model_image: infra-local/frigate-yolov9-t-320:1
+    rebuild_frigate_model: false
 
   tasks:
     - name: Copier le dépôt vers Ubuntu
@@ -25,6 +30,34 @@
         group: "{{ ansible_user }}"
         mode: "0750"
 
+    - name: Require Frigate credentials in Ansible Vault
+      ansible.builtin.assert:
+        that:
+          - frigate_dome01_user is defined and frigate_dome01_user | length > 0
+          - frigate_dome01_password is defined and frigate_dome01_password | length > 0
+          - frigate_garage_user is defined and frigate_garage_user | length > 0
+          - frigate_garage_password is defined and frigate_garage_password | length > 0
+          - frigate_doorbell_user is defined and frigate_doorbell_user | length > 0
+          - frigate_doorbell_password is defined and frigate_doorbell_password | length > 0
+          - frigate_tapo_user is defined and frigate_tapo_user | length > 0
+          - frigate_tapo_password is defined and frigate_tapo_password | length > 0
+        fail_msg: >-
+          Add the eight frigate_* camera credential variables documented in
+          ansible/group_vars/ubuntu-server/frigate.vault.example.yml to vault.yml.
+          Percent-encode RTSP-reserved characters in these values.
+      when: deploy_frigate | bool
+      no_log: true
+
+    - name: Render Frigate environment from Ansible Vault
+      ansible.builtin.template:
+        src: ../templates/frigate.env.j2
+        dest: /opt/infra-ubuntu/docker/frigate/.env
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0600"
+      when: deploy_frigate | bool
+      no_log: true
+
     - name: Seed Frigate config without replacing a local config
       ansible.builtin.copy:
         src: /opt/infra-ubuntu/docker/frigate/config/config.yml.example
@@ -35,27 +68,54 @@
         mode: "0640"
         force: false
 
-    - name: Check that the Frigate environment file exists when deployment is enabled
-      ansible.builtin.stat:
-        path: /opt/infra-ubuntu/docker/frigate/.env
-      register: frigate_env_file
+    - name: Ensure Frigate model cache exists
+      ansible.builtin.file:
+        path: /srv/frigate/config/model_cache
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
       when: deploy_frigate | bool
 
-    - name: Check that the Frigate ONNX model exists when deployment is enabled
+    - name: Check whether the Frigate ONNX model needs building
       ansible.builtin.stat:
         path: /srv/frigate/config/model_cache/yolo.onnx
       register: frigate_onnx_model
       when: deploy_frigate | bool
 
-    - name: Require Frigate environment file and ONNX model before deployment
-      ansible.builtin.assert:
-        that:
-          - frigate_env_file.stat.exists
-          - frigate_onnx_model.stat.exists
-        fail_msg: >-
-          Create /opt/infra-ubuntu/docker/frigate/.env from .env.example and
-          set the camera account credentials. Install a compatible model at
-          /srv/frigate/config/model_cache/yolo.onnx before deploying Frigate.
+    - name: Build the pinned YOLOv9-tiny ONNX model
+      ansible.builtin.command:
+        cmd: >-
+          docker build --tag {{ frigate_model_image }}
+          --file /opt/infra-ubuntu/docker/frigate/model/Dockerfile
+          /opt/infra-ubuntu/docker/frigate/model
+      when:
+        - deploy_frigate | bool
+        - rebuild_frigate_model | bool or not frigate_onnx_model.stat.exists
+
+    - name: Export the ONNX model to Frigate's model cache
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --volume
+          - /srv/frigate/config/model_cache:/output
+          - "{{ frigate_model_image }}"
+          - /bin/cp
+          - /model/yolo.onnx
+          - /output/yolo.onnx
+      when:
+        - deploy_frigate | bool
+        - rebuild_frigate_model | bool or not frigate_onnx_model.stat.exists
+
+    - name: Set ONNX model ownership and permissions
+      ansible.builtin.file:
+        path: /srv/frigate/config/model_cache/yolo.onnx
+        state: file
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0640"
       when: deploy_frigate | bool
 
     - name: Démarrer Frigate

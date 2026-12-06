@@ -2,6 +2,8 @@
 - name: Installer Klipper, Moonraker et Mainsail
   hosts: 3d_printer
   become: true
+  vars_files:
+    - ../group_vars/3d_printer.yml
   roles:
     - common
     - klipper

@@ -52,6 +52,18 @@ From the repository root, run the complete workflow:
 ansible-playbook ansible/playbooks/site.yml --ask-vault-pass
 ```
 
+If the checkout is under `/mnt/c` in WSL, Ansible may ignore the root
+`ansible.cfg` because the Windows-mounted directory appears world-writable.
+That also prevents Ansible from finding this project's inventory and roles.
+For a trusted checkout, explicitly select the config file:
+
+```bash
+ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook ansible/playbooks/site.yml --ask-vault-pass
+```
+
+Alternatively, keep the checkout on the WSL Linux filesystem (for example,
+under `~/`) so Ansible can safely discover `ansible.cfg` automatically.
+
 The Ubuntu install playbook loads
 `ansible/group_vars/ubuntu-server/vault.yml`; Ansible prompts for its Vault
 password. Keep local inventory and plaintext credentials out of Git. Use
@@ -75,8 +87,8 @@ NVIDIA drivers and the NVIDIA Container Toolkit on Ubuntu first. Follow the
 to prepare a compatible model.
 
 The Ubuntu install playbook can install the recommended NVIDIA driver and
-NVIDIA Container Toolkit and configure Docker's NVIDIA runtime. This is
-disabled by default; enable it explicitly with:
+NVIDIA Container Toolkit and configure Docker's NVIDIA runtime. Enable it
+explicitly during the Ubuntu setup if it is not already configured:
 
 ```bash
 ansible-playbook ansible/playbooks/install.yml --limit ubuntu --ask-vault-pass -e install_nvidia_container_toolkit=true
@@ -87,12 +99,28 @@ network-share setup. Docker is restarted if its NVIDIA runtime configuration
 changes. The playbook does not reboot the host; reboot Ubuntu manually if the
 new driver is not active after installation.
 
-Before deploying, create `/opt/infra-ubuntu/docker/frigate/.env` from
-`.env.example`, set each camera's account credentials, and URL-encode special
-characters in passwords. Then enable Frigate explicitly:
+Add the four cameras' usernames and passwords to
+`ansible/group_vars/ubuntu-server/vault.yml` using
+`ansible-vault edit`. The required variable names and structure are shown in
+`ansible/group_vars/ubuntu-server/frigate.vault.example.yml`; URL-encode
+RTSP-reserved characters in each value. The deployment playbook renders the
+remote `.env` with restrictive permissions from Vault, seeds the Frigate
+configuration without overwriting an existing local config, builds the
+pinned YOLOv9-tiny 320x320 ONNX model on first deployment, and starts Frigate.
+The model build needs internet access and several gigabytes of free disk space.
+The tracked `.env.example` is only a variable reference and contains no real
+credentials.
 
 ```bash
-ansible-playbook ansible/playbooks/deploy-apps.yml --limit ubuntu -e deploy_frigate=true
+ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook ansible/playbooks/deploy-apps.yml --limit ubuntu --ask-vault-pass
+```
+
+The playbook expects Docker, NVIDIA drivers, and the NVIDIA Container Toolkit
+to already be installed on Ubuntu. The optional `rebuild_frigate_model` extra
+variable can be set to `true` to regenerate the model:
+
+```bash
+ANSIBLE_CONFIG="$PWD/ansible.cfg" ansible-playbook ansible/playbooks/deploy-apps.yml --limit ubuntu --ask-vault-pass -e rebuild_frigate_model=true
 ```
 
 The camera URLs in the config use RTSP, not the cameras' HTTPS administration

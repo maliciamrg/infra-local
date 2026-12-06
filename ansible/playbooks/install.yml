@@ -8,7 +8,7 @@
 
   vars:
     truenas_ip: "192.168.1.111"
-    install_nvidia_container_toolkit: false
+    install_nvidia_container_toolkit: true
 
     # Identifiants SMB à définir dans un fichier Ansible Vault
     smb_credentials_file: /root/.smb-truenas-credentials
@@ -47,7 +47,6 @@
       - /srv/Photo
       - /srv/Home
       - /srv/Mail
-      - /srv/DatabaseBackups
       - /srv/frigate/config
       - /srv/frigate/storage
 
@@ -101,6 +100,24 @@
             DEBIAN_FRONTEND: noninteractive
           when: nvidia_smi.rc != 0
 
+        - name: Check whether an NVIDIA driver reboot is required
+          ansible.builtin.stat:
+            path: /var/run/reboot-required
+          register: nvidia_reboot_required
+
+        - name: Reboot after NVIDIA driver installation when required
+          ansible.builtin.reboot:
+            reboot_timeout: 1800
+            post_reboot_delay: 15
+          when:
+            - nvidia_smi.rc != 0
+            - nvidia_reboot_required.stat.exists
+
+        - name: Verify the NVIDIA driver is available after optional reboot
+          ansible.builtin.command:
+            cmd: nvidia-smi
+          changed_when: false
+
         - name: Create directory for NVIDIA package signing keys
           ansible.builtin.file:
             path: /usr/share/keyrings
@@ -148,6 +165,14 @@
         name: "{{ ansible_user }}"
         groups: docker
         append: true
+
+    - name: Créer les points de montage NFS
+      ansible.builtin.file:
+        path: "{{ item.local_path }}"
+        state: directory
+      loop: "{{ nfs_mounts }}"
+      loop_control:
+        label: "{{ item.local_path }}"
 
     - name: Créer les répertoires applicatifs
       ansible.builtin.file:

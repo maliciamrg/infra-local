@@ -1,0 +1,10 @@
+# Merge these entries into ansible/group_vars/ubuntu-server/vault.yml
+# with `ansible-vault edit`. Store RTSP-URL-encoded values.
+frigate_dome01_user: "CAMERA_USERNAME"
+frigate_dome01_password: "URL_ENCODED_CAMERA_PASSWORD"
+frigate_garage_user: "CAMERA_USERNAME"
+frigate_garage_password: "URL_ENCODED_CAMERA_PASSWORD"
+frigate_doorbell_user: "CAMERA_USERNAME"
+frigate_doorbell_password: "URL_ENCODED_CAMERA_PASSWORD"
+frigate_tapo_user: "CAMERA_USERNAME"
+frigate_tapo_password: "URL_ENCODED_CAMERA_PASSWORD"
