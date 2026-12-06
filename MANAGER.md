@@ -1,0 +1,381 @@
+# 🏠 Home Lab Manager
+
+One-click application management, automated testing, and visual reporting for your home lab infrastructure.
+
+## 🎯 Features
+
+- **📊 Web Dashboard**: Beautiful, intuitive interface for managing all applications
+- **🎮 One-Click Control**: Start, stop, restart applications with a single click
+- **✅ Automated Testing**: Comprehensive Playwright test suite with visual reports
+- **📸 Visual Verification**: Screenshots and videos of every test execution
+- **🔄 Real-Time Status**: WebSocket-based live updates of application status
+- **💻 Console Output**: View command output and logs in real-time
+- **🔐 Passwordless Execution**: No SSH passwords required (uses Docker socket)
+- **📱 Responsive UI**: Works on desktop, tablet, and mobile
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- **Node.js** 18+ ([download](https://nodejs.org))
+- **Docker Desktop** with Docker Compose
+- **Git** for version control
+
+### Installation & Launch
+
+#### On Windows:
+```bash
+start.bat
+```
+
+#### On macOS/Linux:
+```bash
+chmod +x start.sh
+./start.sh
+```
+
+The script will:
+1. ✅ Check all prerequisites
+2. 📦 Install dependencies
+3. 🏗️ Build the web UI
+4. 🚀 Start the API server
+
+**Then open your browser to:** http://localhost:3000
+
+## 📱 Web Interface
+
+### Dashboard Tab
+Manage all your applications in one place:
+
+| Application | Features |
+|-------------|----------|
+| **Frigate** 📹 | AI video surveillance • Start/Stop/Restart • Direct web access |
+| **Ollama** 🤖 | Local LLM runtime • API health checks • Model management |
+| **Paperless** 📄 | Document management • OCR • Web access |
+
+Each application card shows:
+- **Status Badge**: Green (Running) or Gray (Stopped)
+- **Quick Links**: Direct access to web interface
+- **Action Buttons**: Start, Restart, Stop
+- **Status Updates**: Real-time refresh of container status
+
+### Tests Tab
+Run automated end-to-end tests:
+
+```
+Run All Tests → Automated Test Suite → Visual Report
+```
+
+**What's Tested:**
+- ✅ Installation and deployment
+- ✅ Application startup and health
+- ✅ Web interface accessibility
+- ✅ Restart and shutdown procedures
+- ✅ Error handling and recovery
+- ✅ Visual screenshots of each step
+
+**Reports Include:**
+- 📊 Pass/fail summary
+- 🔍 Per-test details
+- 📸 Screenshots of each step
+- 🎥 Video recordings on failure
+- ⏱️ Execution time per test
+
+### Console Tab
+Real-time command output and logs:
+
+- 📌 Command start/completion messages
+- ✅ Success notifications
+- ❌ Error messages with details
+- 💾 Auto-scroll with toggle
+- 🗑️ Clear logs button
+
+## 🧪 Running Tests
+
+### From the UI:
+1. Go to **Tests** tab
+2. Click **▶ Run All Tests**
+3. Watch progress in real-time
+4. View detailed results
+5. Click **📊 View Full Report** for HTML report
+
+### From the command line:
+```bash
+npm test                    # Run all tests (headless)
+npm run test:ui            # Interactive test UI
+npm run test:headed        # Run with visible browser
+npm run test:debug         # Debug mode with debugger
+```
+
+### Test Reports
+
+Generated automatically in `reports/`:
+
+- **`index.html`** - Full HTML report (open in browser)
+- **`test-results.json`** - Machine-readable results
+- **`screenshots/`** - Captured screenshots
+- **`videos/`** - Recorded video traces
+
+## 🏗️ Architecture
+
+### Directory Structure
+
+```
+infra-local/
+├── api/                      # Node.js backend API
+│   └── server.js            # Express + Socket.IO server
+├── ui/                       # React web interface
+│   ├── src/
+│   │   ├── App.jsx          # Main app component
+│   │   ├── components/      # React components
+│   │   │   ├── Dashboard.jsx    # App management
+│   │   │   ├── TestRunner.jsx   # Test executor
+│   │   │   └── CommandConsole.jsx  # Log viewer
+│   │   ├── index.css        # Styling
+│   │   └── main.jsx         # Entry point
+│   ├── vite.config.js       # Vite build config
+│   └── package.json
+├── tests/                   # Playwright tests
+│   └── e2e.spec.js         # E2E test suite
+├── docker/                  # Docker Compose files
+│   ├── frigate/
+│   ├── ollama/
+│   └── paperless/
+├── ansible/                 # Ansible playbooks
+├── playwright.config.js     # Playwright config
+├── package.json            # Root dependencies
+├── start.sh               # Launch script (Linux/macOS)
+├── start.bat              # Launch script (Windows)
+└── README.md
+```
+
+### Technology Stack
+
+| Layer | Technology | Purpose |
+|-------|-----------|---------|
+| **Backend** | Node.js + Express | API & command execution |
+| **Communication** | Socket.IO | Real-time updates |
+| **Frontend** | React + Vite | Web UI |
+| **Styling** | CSS3 + Flexbox | Responsive design |
+| **Testing** | Playwright | E2E automation |
+| **Reporting** | Playwright HTML | Visual reports |
+| **Container Mgmt** | Docker Compose | App orchestration |
+
+## 🔧 Configuration
+
+### Environment Variables
+
+Create a `.env` file in the root (see `.env.example`):
+
+```bash
+# Server
+PORT=3000
+NODE_ENV=production
+
+# Docker applications
+FRIGATE_CONFIG_DIR=/srv/frigate/config
+OLLAMA_DATA_DIR=/srv/ollama
+PAPERLESS_DATA_DIR=/srv/paperless
+```
+
+### Application Configuration
+
+Each application has its own `.env` file (DO NOT commit):
+
+```bash
+# docker/frigate/.env.example
+FRIGATE_CONFIG_DIR=/srv/frigate/config
+FRIGATE_STORAGE_DIR=/srv/frigate/storage
+FRIGATE_DOME01_USER=admin
+FRIGATE_DOME01_PASSWORD=password
+
+# docker/ollama/.env.example
+OLLAMA_HOST_PORT=11434
+OLLAMA_DATA_DIR=/srv/ollama
+
+# docker/paperless/.env.example
+PAPERLESS_DB_PASSWORD=your-secure-password
+PAPERLESS_SECRET_KEY=your-secret-key
+PAPERLESS_ADMIN_PASSWORD=your-admin-password
+```
+
+**Copy and configure:**
+```bash
+cp docker/frigate/.env.example docker/frigate/.env
+# Edit .env with your actual values
+```
+
+## 📊 API Endpoints
+
+### Status Management
+
+```
+GET  /api/status                    # Get all app status
+POST /api/app/:name/start           # Start application
+POST /api/app/:name/stop            # Stop application
+POST /api/app/:name/restart         # Restart application
+GET  /api/app/:name/logs            # View container logs
+```
+
+### Testing
+
+```
+POST /api/test/run                  # Run test suite
+GET  /api/test/results              # Get latest results
+GET  /reports/*                     # HTML reports
+```
+
+## 🔌 WebSocket Events
+
+Real-time updates via Socket.IO:
+
+```javascript
+// Server → Client
+'command:output'   // {type, data}
+'command:start'    // {app, action}
+'command:complete' // {app, action, success}
+'command:error'    // {app, error}
+'test:start'       // {}
+'test:complete'    // {success}
+'test:error'       // {error}
+```
+
+## 🛡️ Security & Safety
+
+### Passwordless Authentication
+
+The manager uses Docker socket access instead of SSH passwords:
+
+- ✅ No plaintext passwords stored
+- ✅ No SSH key passphrases needed
+- ✅ Credentials stay in Docker config only
+- ✅ All secrets in `.env` files (not in Git)
+
+### Best Practices
+
+1. **Never commit** `.env` files or `.env.*.local`
+2. **Use** `.env.example` as template
+3. **Review** Docker Compose files before running
+4. **Restrict** dashboard access to localhost only
+5. **Use firewall** to block external access
+6. **Keep** test data separate from production
+
+## 📚 Usage Examples
+
+### Start All Applications
+
+```
+1. Open http://localhost:3000
+2. Click "▶ Start" on each app card
+3. Wait for status to show "● Running"
+4. Click the "Open" link to access each app
+```
+
+### Run Full Test Suite
+
+```
+1. Go to Tests tab
+2. Click "▶ Run All Tests"
+3. Watch the progress
+4. View results immediately
+5. Click "📊 View Full Report" for detailed HTML
+```
+
+### Debug an Issue
+
+```
+1. Go to Console tab
+2. Try the action (Start/Stop/Restart)
+3. View real-time output
+4. Check error messages
+5. Review Docker logs
+```
+
+### View Application Logs
+
+```
+# From command line:
+docker compose -f docker/frigate/compose.yml logs -f
+
+# Or use the console tab in the web UI
+```
+
+## 🚨 Troubleshooting
+
+### "Port already in use"
+```bash
+# Find process using port
+netstat -ano | findstr :3000    # Windows
+lsof -i :3000                   # macOS/Linux
+
+# Kill the process
+taskkill /PID <PID> /F          # Windows
+kill -9 <PID>                   # macOS/Linux
+```
+
+### "Docker command not found"
+```bash
+# Check Docker is running
+docker ps
+
+# On Windows: Start Docker Desktop
+# On macOS/Linux: Start Docker daemon
+```
+
+### "Failed to build UI"
+```bash
+# Clear node_modules and reinstall
+rm -rf node_modules ui/node_modules ui/dist
+npm install
+npm run ui:build
+```
+
+### "Tests won't run"
+```bash
+# Install Playwright browsers
+npx playwright install
+
+# Run with more details
+npm test -- --reporter=verbose
+```
+
+## 🤝 Contributing
+
+This project uses these conventions:
+
+- **Code style**: ESLint + Prettier
+- **Git commits**: Include issue/feature reference
+- **Tests**: Add E2E tests for new features
+- **Documentation**: Update README for new endpoints
+- **Configuration**: Use `.env.example` for defaults
+
+## 📝 License
+
+This home lab project is maintained for personal infrastructure.
+
+## 🎓 Learning Resources
+
+### For Customization:
+
+- **Vite Docs**: https://vitejs.dev
+- **React Docs**: https://react.dev
+- **Playwright Docs**: https://playwright.dev
+- **Express Docs**: https://expressjs.com
+
+### For Deployment:
+
+- **Docker Compose Docs**: https://docs.docker.com/compose
+- **Ansible Docs**: https://docs.ansible.com
+
+## 📞 Support
+
+For issues:
+
+1. Check the **Troubleshooting** section above
+2. Review **Console** tab for error messages
+3. Check Docker logs: `docker compose logs -f`
+4. Review test reports in `reports/index.html`
+
+---
+
+**Happy deploying! 🚀**

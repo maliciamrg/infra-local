@@ -1,0 +1,11 @@
+.env
+.env.local
+.env.*.local
+docker/*/.env
+!docker/*/.env.example
+node_modules/
+ui/node_modules/
+ui/dist/
+.vite-temp/
+.DS_Store
+*.log
