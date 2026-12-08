@@ -1,11 +1,11 @@
----
+﻿---
 # Ce playbook est lancé après install.yml par le playbook site.yml.
 - name: Déployer les applications Compose
   hosts: ubuntu
   become: true
 
   vars_files:
-    - ../group_vars/ubuntu-server/vault.yml
+    - ../group_vars/ubuntu-server/local-secrets.yml
 
   vars:
     project_dir: "{{ playbook_dir }}/../../"
@@ -30,7 +30,7 @@
         group: "{{ ansible_user }}"
         mode: "0750"
 
-    - name: Require Frigate credentials in Ansible Vault
+    - name: Require Frigate credentials in local-secrets.yml
       ansible.builtin.assert:
         that:
           - frigate_dome01_user is defined and frigate_dome01_user | length > 0
@@ -43,7 +43,7 @@
           - frigate_tapo_password is defined and frigate_tapo_password | length > 0
         fail_msg: >-
           Add the eight frigate_* camera credential variables documented in
-          ansible/group_vars/ubuntu-server/frigate.vault.example.yml to vault.yml.
+          ansible/group_vars/ubuntu-server/local-secrets.example.yml to local-secrets.yml.
           Percent-encode RTSP-reserved characters in these values.
       when: deploy_frigate | bool
       no_log: true

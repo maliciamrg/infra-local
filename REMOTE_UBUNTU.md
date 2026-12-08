@@ -27,7 +27,7 @@ Your Laptop                          Ubuntu Server (192.168.1.35)
 ```
 UBUNTU_HOST=192.168.1.35
 UBUNTU_USER=root
-UBUNTU_SSH_KEY=~/.ssh/id_ed25519
+UBUNTU_SSH_KEY=~/.ssh/id_ed25519_lab
 UBUNTU_PORT=22
 MANAGER_PORT=3000
 
@@ -77,7 +77,7 @@ Manager API (api/server.js) receives request
 **Express Backend**
 ```
 SSH Command: 
-  ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 \
+  ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 \
   "cd /srv/frigate && docker compose up -d"
          ↓
 Ubuntu receives command via SSH
@@ -110,7 +110,7 @@ Dashboard shows ✅ Running
 
 ### SSH-Based Authentication
 - Uses **ED25519 public key** (passwordless)
-- Key stored locally: `~/.ssh/id_ed25519`
+- Key stored locally: `~/.ssh/id_ed25519_lab`
 - Ubuntu public key already configured
 - No password prompts needed
 
@@ -186,8 +186,8 @@ Error: ssh_connect() failed: Permission denied
 
 Fix:
 1. Check Ubuntu host IP in .env (should be 192.168.1.35)
-2. Verify SSH key: ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
-3. Copy public key to Ubuntu: ssh-copy-id -i ~/.ssh/id_ed25519 root@192.168.1.35
+2. Verify SSH key: ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_lab
+3. Copy public key to Ubuntu: ssh-copy-id -i ~/.ssh/id_ed25519_lab root@192.168.1.35
 ```
 
 ### Docker Command Not Found
@@ -220,7 +220,7 @@ Fix:
    - Database passwords
 5. Next: Verify SSH connection works
    ```bash
-   ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+   ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
    ```
 6. Next: Run the manager and test
 

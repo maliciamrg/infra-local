@@ -4,8 +4,9 @@ import { Server } from 'socket.io';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import net from 'net';
 import dotenv from 'dotenv';
-import { exec } from 'child_process';
+import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 
@@ -25,7 +26,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 // Ubuntu host configuration from .env
 const UBUNTU_HOST = process.env.UBUNTU_HOST || '192.168.1.35';
 const UBUNTU_USER = process.env.UBUNTU_USER || 'root';
-const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519';
+const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519_lab';
 const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
 
 // Docker directories on Ubuntu
@@ -211,6 +212,283 @@ app.get('/api/app/:name/logs', async (req, res) => {
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
+});
+
+// Ansible setup steps exposed in the UI. Only whitelisted, non-TrueNAS-mutating
+// playbooks are listed (backup/maintenance/site require explicit manual authorization).
+const SETUP_STEPS = [
+  { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
+    description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
+  { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications',
+    description: 'Deploys Frigate, Ollama and Paperless Compose projects.', target: 'ubuntu' },
+  { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
+    description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
+  { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
+    description: 'Generates a read-only TrueNAS report.', target: 'truenas' }
+];
+let setupRunning = null;
+
+const IS_WINDOWS = process.platform === 'win32';
+const ANSIBLE_DIR = path.join(REPO_ROOT, 'ansible');
+
+const probe = (cmd, args) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 20000, windowsHide: true }, (err) => resolve(!err));
+  });
+
+// The default WSL distro is often docker-desktop (no apt); pick a real one instead.
+const getWslDistro = () =>
+  new Promise((resolve) => {
+    if (!IS_WINDOWS) return resolve(null);
+    execFile('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 20000, windowsHide: true }, (err, out) => {
+      if (err) return resolve(null);
+      const names = out.toString('utf16le').replace(/\0/g, '').split(/\r?\n/).map((n) => n.trim()).filter(Boolean);
+      resolve(names.find((n) => !n.toLowerCase().startsWith('docker-desktop')) || null);
+    });
+  });
+
+// Finds a way to run Ansible: natively, or through WSL on Windows.
+const detectRunner = async () => {
+  if (await probe('ansible-playbook', ['--version'])) return { mode: 'native' };
+  const distro = await getWslDistro();
+  if (distro && (await probe('wsl.exe', ['-d', distro, '-e', 'ansible-playbook', '--version']))) {
+    return { mode: 'wsl', distro };
+  }
+  return null;
+};
+
+const buildCommand = (runner, playbookArgs) =>
+  runner.mode === 'wsl'
+    ? { cmd: 'wsl.exe', args: ['-d', runner.distro, '--cd', ANSIBLE_DIR, '-e', 'ansible-playbook', ...playbookArgs] }
+    : { cmd: 'ansible-playbook', args: playbookArgs };
+
+// Streams a child process to the console and reports completion once.
+const streamProcess = ({ cmd, args, cwd, label, action, id }) => {
+  setupRunning = id;
+  io.emit('command:start', { app: label, action });
+  io.emit('command:output', { type: 'info', data: `$ ${cmd} ${args.join(' ')}\n` });
+  let finished = false;
+  const finish = (success, error) => {
+    if (finished) return;
+    finished = true;
+    setupRunning = null;
+    if (success) io.emit('command:complete', { app: label, action, success: true });
+    else io.emit('command:error', { app: label, error });
+    io.emit('setup:done', { id, success });
+  };
+  let noHosts = false;
+  const watch = (d) => {
+    if (/no hosts matched|Could not match supplied host pattern/.test(d.toString())) noHosts = true;
+  };
+  const child = spawn(cmd, args, { cwd, env: { ...process.env, ANSIBLE_FORCE_COLOR: '0' }, windowsHide: true });
+  child.stdout.on('data', (d) => { watch(d); io.emit('command:output', { type: 'stdout', data: d.toString() }); });
+  child.stderr.on('data', (d) => { watch(d); io.emit('command:output', { type: 'stderr', data: d.toString() }); });
+  child.on('error', (err) => finish(false, `Could not start ${cmd}: ${err.message}`));
+  child.on('close', (code) => {
+    if (code === 0 && noHosts) return finish(false, 'No hosts matched – check ansible/inventory/hosts.yml');
+    finish(code === 0, `${cmd} exited with code ${code}`);
+  });
+};
+
+app.get('/api/setup/steps', (req, res) => {
+  res.json({ steps: SETUP_STEPS, running: setupRunning });
+});
+
+const run = (cmd, args, timeout = 30000, cwd) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { timeout, cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) =>
+      resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err })
+    );
+  });
+
+const tcpCheck = (host, port, timeout = 4000) =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host, port: Number(port) });
+    const done = (ok) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(timeout);
+    socket.once('connect', () => done(true));
+    socket.once('timeout', () => done(false));
+    socket.once('error', () => done(false));
+  });
+
+// Runs a command in the same environment Ansible uses (native or WSL).
+const inRunner = (runner, cmd, args, timeout) =>
+  runner.mode === 'wsl'
+    ? run('wsl.exe', ['-d', runner.distro, '--cd', ANSIBLE_DIR, '-e', cmd, ...args], timeout)
+    : run(cmd, args, timeout, ANSIBLE_DIR);
+
+// Full prerequisite report shown on the start page.
+app.get('/api/prereqs', async (req, res) => {
+  const checks = [];
+  const add = (group, id, label, status, detail, fix) =>
+    checks.push({ group, id, label, status, detail, fix });
+
+  const runner = await detectRunner();
+  if (runner) {
+    add('Local tools', 'ansible', 'Ansible installed', 'ok',
+      runner.mode === 'wsl' ? `Found in WSL (${runner.distro})` : 'Found on PATH');
+  } else {
+    const distro = await getWslDistro();
+    add('Local tools', 'ansible', 'Ansible installed', 'fail', 'ansible-playbook not found',
+      IS_WINDOWS && !distro ? 'Install WSL: "wsl --install -d Ubuntu" (admin PowerShell), then re-check.' : 'repair');
+  }
+
+  const inventoryPath = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
+  const secretsPath = path.join(ANSIBLE_DIR, 'group_vars', 'ubuntu-server', 'local-secrets.yml');
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+  const hasInventory = await exists(inventoryPath);
+  add('Configuration', 'inventory', 'Inventory file (ansible/inventory/hosts.yml)', hasInventory ? 'ok' : 'fail',
+    hasInventory ? 'Present' : 'Missing', hasInventory ? undefined : 'Copy inventory/hosts.example.yml to hosts.yml and set your IPs.');
+  const hasSecrets = await exists(secretsPath);
+  add('Configuration', 'secrets', 'Ubuntu secrets (local-secrets.yml)', hasSecrets ? 'ok' : 'fail',
+    hasSecrets ? 'Present' : 'Missing',
+    hasSecrets ? undefined : 'Copy local-secrets.example.yml to local-secrets.yml and fill in the values.');
+
+  if (!runner || !hasInventory) {
+    add('Servers', 'servers', 'Server checks', 'skip',
+      !runner ? 'Needs Ansible to read the inventory' : 'Needs the inventory file');
+    return res.json({ checks });
+  }
+
+  const inv = await inRunner(runner, 'ansible-inventory', ['-i', 'inventory/hosts.yml', '--list'], 30000);
+  let hostvars = {};
+  let groups = {};
+  try {
+    const parsed = JSON.parse(inv.stdout);
+    hostvars = parsed._meta?.hostvars || {};
+    groups = parsed;
+  } catch {
+    add('Servers', 'servers', 'Read inventory', 'fail', 'ansible-inventory could not parse hosts.yml');
+    return res.json({ checks });
+  }
+
+  const hostGroup = {};
+  for (const [g, def] of Object.entries(groups)) {
+    if (g === '_meta' || g === 'all' || g === 'ungrouped') continue;
+    for (const h of def.hosts || []) hostGroup[h] = g;
+  }
+
+  await Promise.all(
+    Object.entries(hostvars).map(async ([name, vars]) => {
+      const group = `Server: ${name} (${hostGroup[name] || 'ungrouped'})`;
+      const host = vars.ansible_host || name;
+      const port = vars.ansible_port || 22;
+      const user = vars.ansible_user || 'root';
+      const reachable = await tcpCheck(host, port);
+      add(group, `${name}-net`, `Reachable on ${host}:${port}`, reachable ? 'ok' : 'fail',
+        reachable ? 'TCP connection works' : 'No answer – is the host on and on the LAN?');
+      if (!reachable) {
+        add(group, `${name}-ssh`, `SSH login as ${user}`, 'skip', 'Host not reachable');
+        return;
+      }
+      const sshArgs = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'StrictHostKeyChecking=accept-new', '-p', String(port)];
+      if (vars.ansible_ssh_private_key_file) {
+        // Same strictness as Ansible: only the inventory key, never ssh's default keys.
+        const keyPath = vars.ansible_ssh_private_key_file;
+        const keyExists = await inRunner(runner, 'sh', ['-c', `test -f ${keyPath.replace(/^~/, '"$HOME"')}`], 10000);
+        if (!keyExists.ok) {
+          add(group, `${name}-ssh`, `SSH key login as ${user}`, 'fail', `Key file not found: ${keyPath}`,
+            `Copy the key into the environment running Ansible (WSL: ~/.ssh, chmod 600) or point ansible_ssh_private_key_file in hosts.yml to an existing key.`);
+          return;
+        }
+        sshArgs.push('-o', 'IdentitiesOnly=yes', '-i', keyPath);
+      }
+      sshArgs.push(`${user}@${host}`, 'true');
+      const ssh = await inRunner(runner, 'ssh', sshArgs, 20000);
+      const msg = (ssh.stderr || '').trim().split('\n').pop();
+      add(group, `${name}-ssh`, `SSH key login as ${user}`, ssh.ok ? 'ok' : 'fail',
+        ssh.ok ? 'Key accepted' : msg || 'SSH failed',
+        ssh.ok ? undefined : /Permission denied/.test(msg)
+          ? 'Authorize your public key on the host and make sure the key file exists in WSL (~/.ssh, chmod 600).'
+          : /No such file|not accessible/.test(msg) ? 'Key file missing in the environment running Ansible.' : undefined);
+    })
+  );
+
+  res.json({ checks });
+});
+
+// Reports whether Ansible is usable and whether it can be repaired automatically.
+app.get('/api/setup/preflight', async (req, res) => {
+  const runner = await detectRunner();
+  if (runner) return res.json({ ready: true, mode: runner.mode });
+  const distro = await getWslDistro();
+  const wslAvailable = IS_WINDOWS && !!distro && (await probe('wsl.exe', ['-d', distro, '-e', 'true']));
+  const canRepair = IS_WINDOWS ? wslAvailable : await probe('python3', ['-m', 'pip', '--version']);
+  let hint = null;
+  if (IS_WINDOWS && !wslAvailable) {
+    hint = 'WSL is not installed. Open an administrator PowerShell, run "wsl --install -d Ubuntu", reboot, then click Re-check.';
+  } else if (!canRepair) {
+    hint = 'Install Ansible manually (e.g. "sudo apt install ansible") then click Re-check.';
+  }
+  res.json({ ready: false, canRepair, hint });
+});
+
+// Installs Ansible: inside WSL (as root) on Windows, via pip --user elsewhere.
+app.post('/api/setup/repair', async (req, res) => {
+  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
+  const label = 'Install Ansible';
+  if (IS_WINDOWS) {
+    const distro = await getWslDistro();
+    if (!distro || !(await probe('wsl.exe', ['-d', distro, '-e', 'true']))) {
+      return res.status(412).json({ error: 'No usable WSL distro (e.g. Ubuntu) found; see the hint in the Setup tab.' });
+    }
+    streamProcess({
+      cmd: 'wsl.exe',
+      args: ['-d', distro, '-u', 'root', '-e', 'sh', '-c', 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ansible'],
+      cwd: REPO_ROOT, label, action: 'repair', id: 'repair'
+    });
+  } else {
+    streamProcess({
+      cmd: 'python3', args: ['-m', 'pip', 'install', '--user', 'ansible'],
+      cwd: REPO_ROOT, label, action: 'repair', id: 'repair'
+    });
+  }
+  res.json({ started: true });
+});
+
+app.post('/api/setup/:id/run', async (req, res) => {
+  const step = SETUP_STEPS.find((s) => s.id === req.params.id);
+  if (!step) return res.status(404).json({ error: 'Unknown setup step' });
+  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
+
+  if (step.target === 'ubuntu') {
+    const secrets = path.join(ANSIBLE_DIR, 'group_vars', 'ubuntu-server', 'local-secrets.yml');
+    try {
+      await fs.access(secrets);
+    } catch {
+      return res.status(412).json({
+        error: 'Missing ansible/group_vars/ubuntu-server/local-secrets.yml. Copy local-secrets.example.yml to local-secrets.yml and fill in the values.'
+      });
+    }
+  }
+
+  const runner = await detectRunner();
+  if (!runner) {
+    return res.status(412).json({ error: 'Ansible is not installed', code: 'ANSIBLE_MISSING' });
+  }
+
+  const inventory = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
+  try {
+    await fs.access(inventory);
+  } catch {
+    return res.status(412).json({
+      error: 'Missing ansible/inventory/hosts.yml. Copy inventory/hosts.example.yml to hosts.yml and set your host IPs.'
+    });
+  }
+
+  const args = [`playbooks/${step.file}`, '-i', 'inventory/hosts.yml'];
+  if (req.body?.check) args.push('--check', '--diff');
+  if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {
+    args.push('--vault-password-file', process.env.ANSIBLE_VAULT_PASSWORD_FILE);
+  }
+
+  const { cmd, args: fullArgs } = buildCommand(runner, args);
+  streamProcess({
+    cmd, args: fullArgs, cwd: ANSIBLE_DIR,
+    label: step.label, action: req.body?.check ? 'dry-run' : 'run', id: step.id
+  });
+
+  res.json({ started: true });
 });
 
 // Run tests

@@ -24,7 +24,7 @@ All `.env` files have been created and populated:
 ```env
 UBUNTU_HOST=192.168.1.35
 UBUNTU_USER=root
-UBUNTU_SSH_KEY=~/.ssh/id_ed25519
+UBUNTU_SSH_KEY=~/.ssh/id_ed25519_lab
 UBUNTU_PORT=22
 MANAGER_PORT=3000
 
@@ -108,7 +108,7 @@ Browser → Express API → SSH command → Ubuntu host → Docker containers
    ```javascript
    const UBUNTU_HOST = process.env.UBUNTU_HOST || '192.168.1.35';
    const UBUNTU_USER = process.env.UBUNTU_USER || 'root';
-   const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519';
+   const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519_lab';
    const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
    // ...
    ```
@@ -121,8 +121,8 @@ Browser → Express API → SSH command → Ubuntu host → Docker containers
 
 1. **SSH Key Generation** (One-time)
    ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
-   ssh-copy-id -i ~/.ssh/id_ed25519 root@192.168.1.35
+   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_lab -N ""
+   ssh-copy-id -i ~/.ssh/id_ed25519_lab root@192.168.1.35
    ```
 
 2. **Personalize .env Files**
@@ -154,7 +154,7 @@ Browser → Express API → SSH command → Ubuntu host → Docker containers
 3. Express API receives request
    │
 4. API executes SSH command:
-   ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 \
+   ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 \
      "cd /srv/frigate && docker compose up -d"
    │
 5. Ubuntu receives SSH command
@@ -176,7 +176,7 @@ Browser → Express API → SSH command → Ubuntu host → Docker containers
 
 ### SSH Authentication (Passwordless)
 - **Algorithm:** ED25519 (modern, secure)
-- **Storage:** `~/.ssh/id_ed25519` (private key)
+- **Storage:** `~/.ssh/id_ed25519_lab` (private key)
 - **Ubuntu:** Public key in `~/.ssh/authorized_keys`
 - **Benefits:** No password prompts, secure key exchange
 
@@ -278,14 +278,14 @@ PAPERLESS_DB_PASSWORD=your_database_password
 
 ### 2. Copy to Ubuntu (5 min)
 ```bash
-scp -i ~/.ssh/id_ed25519 docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
-scp -i ~/.ssh/id_ed25519 docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
-scp -i ~/.ssh/id_ed25519 docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
+scp -i ~/.ssh/id_ed25519_lab docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
+scp -i ~/.ssh/id_ed25519_lab docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
+scp -i ~/.ssh/id_ed25519_lab docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
 ```
 
 ### 3. Verify SSH Connection (1 min)
 ```bash
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
 ```
 
 ### 4. Start Manager (< 1 min)
@@ -345,7 +345,7 @@ http://localhost:3000
 │  └─────────────────────────────┘│
 │                                 │
 │  SSH ED25519 Key                │
-│  (~/.ssh/id_ed25519)            │
+│  (~/.ssh/id_ed25519_lab)            │
 │                                 │
 └─────────────────────────────────┘
             ↓↑ SSH

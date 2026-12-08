@@ -1,16 +1,16 @@
----
+﻿---
 - name: Préparer le serveur Ubuntu pour Docker Compose
   hosts: ubuntu
   become: true
 
   vars_files:
-    - ../group_vars/ubuntu-server/vault.yml
+    - ../group_vars/ubuntu-server/local-secrets.yml
 
   vars:
     truenas_ip: "192.168.1.111"
     install_nvidia_container_toolkit: true
 
-    # Identifiants SMB à définir dans un fichier Ansible Vault
+    # Identifiants SMB à définir dans group_vars/ubuntu-server/local-secrets.yml (non versionné)
     smb_credentials_file: /root/.smb-truenas-credentials
 
     # Partages SMB à monter
@@ -192,7 +192,7 @@
         that:
           - smb_username is defined
           - smb_password is defined
-        fail_msg: "Définis smb_username et smb_password dans Ansible Vault."
+        fail_msg: "Définis smb_username et smb_password dans group_vars/ubuntu-server/local-secrets.yml."
 
     - name: Créer le fichier d'identifiants SMB
       ansible.builtin.copy:

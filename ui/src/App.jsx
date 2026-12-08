@@ -1,13 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import io from 'socket.io-client';
 import axios from 'axios';
+import Prerequisites from './components/Prerequisites';
 import Dashboard from './components/Dashboard';
+import Setup from './components/Setup';
 import TestRunner from './components/TestRunner';
 import CommandConsole from './components/CommandConsole';
 import './App.css';
 
+const TABS = [
+  { id: 'start', step: '1', label: '🚦 Prerequisites' },
+  { id: 'setup', step: '2', label: '🛠️ Setup' },
+  { id: 'dashboard', step: '3', label: '📊 Dashboard' },
+  { id: 'tests', label: '✅ Tests' },
+  { id: 'console', label: '💻 Console' }
+];
+
 function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState('start');
   const [socket, setSocket] = useState(null);
   const [appStatus, setAppStatus] = useState({});
   const [loading, setLoading] = useState(true);
@@ -47,32 +57,35 @@ function App() {
       </header>
 
       <nav className="tabs">
-        <button
-          className={`tab ${activeTab === 'dashboard' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dashboard')}
-        >
-          📊 Dashboard
-        </button>
-        <button
-          className={`tab ${activeTab === 'tests' ? 'active' : ''}`}
-          onClick={() => setActiveTab('tests')}
-        >
-          ✅ Tests
-        </button>
-        <button
-          className={`tab ${activeTab === 'console' ? 'active' : ''}`}
-          onClick={() => setActiveTab('console')}
-        >
-          💻 Console
-        </button>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            className={`tab ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.step && <span className="tab-step">{tab.step}</span>}
+            {tab.label}
+          </button>
+        ))}
       </nav>
 
       <main className="app-main">
+        {activeTab === 'start' && (
+          <Prerequisites
+            socket={socket}
+            onShowConsole={() => setActiveTab('console')}
+            onGoToSetup={() => setActiveTab('setup')}
+          />
+        )}
+        {activeTab === 'setup' && <Setup socket={socket} onShowConsole={() => setActiveTab('console')} />}
         {activeTab === 'dashboard' && (
           <Dashboard appStatus={appStatus} onRefresh={fetchStatus} loading={loading} />
         )}
         {activeTab === 'tests' && <TestRunner socket={socket} />}
-        {activeTab === 'console' && <CommandConsole socket={socket} />}
+        {/* Keep the console mounted so streamed output is not lost when switching tabs */}
+        <div style={{ display: activeTab === 'console' ? 'block' : 'none' }}>
+          <CommandConsole socket={socket} />
+        </div>
       </main>
 
       <footer className="app-footer">

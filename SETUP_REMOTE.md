@@ -11,20 +11,20 @@
 
 ```powershell
 # Check if ED25519 key exists
-Test-Path $env:USERPROFILE\.ssh\id_ed25519
+Test-Path $env:USERPROFILE\.ssh\id_ed25519_lab
 
 # If not, generate it
-ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519" -N ""
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519_lab" -N ""
 ```
 
 ### Step 2: Copy Key to Ubuntu
 
 ```powershell
 # From PowerShell (Windows)
-(Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub) | ssh root@192.168.1.35 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+(Get-Content $env:USERPROFILE\.ssh\id_ed25519_lab.pub) | ssh root@192.168.1.35 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
 
 # Or manually on Ubuntu:
-# cat ~/.ssh/id_ed25519.pub | ssh root@192.168.1.35 'cat >> ~/.ssh/authorized_keys'
+# cat ~/.ssh/id_ed25519_lab.pub | ssh root@192.168.1.35 'cat >> ~/.ssh/authorized_keys'
 ```
 
 ### Step 3: Personalize .env Files
@@ -55,7 +55,7 @@ PAPERLESS_DB_PASSWORD=your_database_password
 ```env
 UBUNTU_HOST=192.168.1.35
 UBUNTU_USER=root
-UBUNTU_SSH_KEY=~/.ssh/id_ed25519
+UBUNTU_SSH_KEY=~/.ssh/id_ed25519_lab
 UBUNTU_PORT=22
 MANAGER_PORT=3000
 ```
@@ -64,16 +64,16 @@ MANAGER_PORT=3000
 
 ```bash
 # Copy app .env files to Ubuntu
-scp -i ~/.ssh/id_ed25519 docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
-scp -i ~/.ssh/id_ed25519 docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
-scp -i ~/.ssh/id_ed25519 docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
+scp -i ~/.ssh/id_ed25519_lab docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
+scp -i ~/.ssh/id_ed25519_lab docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
+scp -i ~/.ssh/id_ed25519_lab docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
 ```
 
 ### Step 5: Verify SSH Connection
 
 ```bash
 # Test SSH connection (should show Docker version)
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker --version"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker --version"
 
 # Should output: Docker version X.X.X, build XXXXX
 ```
@@ -161,7 +161,7 @@ Problem: SSH key not accepted by Ubuntu
 Solution:
   1. Verify key copied: ssh root@192.168.1.35 "cat ~/.ssh/authorized_keys"
   2. Check permissions: ssh root@192.168.1.35 "chmod 600 ~/.ssh/authorized_keys"
-  3. Regenerate key: ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
+  3. Regenerate key: ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_lab
 ```
 
 ### "Cannot connect to Ubuntu host"
@@ -169,7 +169,7 @@ Solution:
 Problem: Ubuntu host unreachable
 Solution:
   1. Check IP: ping 192.168.1.35
-  2. Check SSH port: ssh -v -i ~/.ssh/id_ed25519 root@192.168.1.35
+  2. Check SSH port: ssh -v -i ~/.ssh/id_ed25519_lab root@192.168.1.35
   3. Verify network: Both devices on same LAN
 ```
 
@@ -196,7 +196,7 @@ Solution:
 
 ✅ **ED25519 Key**
 - Secure modern algorithm
-- Lives in `~/.ssh/id_ed25519`
+- Lives in `~/.ssh/id_ed25519_lab`
 - Never committed to Git
 - Never shared
 
@@ -215,19 +215,19 @@ Solution:
 
 ```bash
 # Test docker status on Ubuntu
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
 
 # Test docker compose on frigate
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "cd /srv/frigate && docker compose status"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "cd /srv/frigate && docker compose status"
 
 # View frigate logs
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "cd /srv/frigate && docker compose logs"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "cd /srv/frigate && docker compose logs"
 
 # Start frigate
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "cd /srv/frigate && docker compose up -d"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "cd /srv/frigate && docker compose up -d"
 
 # Stop frigate
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "cd /srv/frigate && docker compose down"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "cd /srv/frigate && docker compose down"
 ```
 
 ## Files Ready to Use

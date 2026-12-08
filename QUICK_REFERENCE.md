@@ -18,12 +18,12 @@ Your Laptop                    Ubuntu Host (192.168.1.35)
 
 ### 1. Generate SSH Key (Windows PowerShell)
 ```powershell
-ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519" -N ""
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519_lab" -N ""
 ```
 
 ### 2. Copy Key to Ubuntu
 ```powershell
-(Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub) | ssh root@192.168.1.35 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+(Get-Content $env:USERPROFILE\.ssh\id_ed25519_lab.pub) | ssh root@192.168.1.35 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
 ```
 
 ### 3. Edit .env Files
@@ -44,14 +44,14 @@ docker/paperless/.env
 
 ### 4. Copy .env to Ubuntu
 ```bash
-scp -i ~/.ssh/id_ed25519 docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
-scp -i ~/.ssh/id_ed25519 docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
-scp -i ~/.ssh/id_ed25519 docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
+scp -i ~/.ssh/id_ed25519_lab docker/frigate/.env root@192.168.1.35:/srv/frigate/.env
+scp -i ~/.ssh/id_ed25519_lab docker/ollama/.env root@192.168.1.35:/srv/ollama/.env
+scp -i ~/.ssh/id_ed25519_lab docker/paperless/.env root@192.168.1.35:/srv/paperless/.env
 ```
 
 ### 5. Verify SSH Connection
 ```bash
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
 ```
 
 Should show running/stopped containers without password prompt.
@@ -82,7 +82,7 @@ Click buttons to start/stop apps!
 ```env
 UBUNTU_HOST=192.168.1.35
 UBUNTU_USER=root
-UBUNTU_SSH_KEY=~/.ssh/id_ed25519
+UBUNTU_SSH_KEY=~/.ssh/id_ed25519_lab
 UBUNTU_PORT=22
 MANAGER_PORT=3000
 FRIGATE_DIR=/srv/frigate
@@ -157,7 +157,7 @@ ssh root@192.168.1.35 "cat ~/.ssh/authorized_keys"
 ssh root@192.168.1.35 "chmod 600 ~/.ssh/authorized_keys"
 
 # Regenerate key
-ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_lab
 ```
 
 ### "Cannot reach Ubuntu host"
@@ -166,7 +166,7 @@ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
 ping 192.168.1.35
 
 # Check SSH port
-ssh -v -i ~/.ssh/id_ed25519 root@192.168.1.35
+ssh -v -i ~/.ssh/id_ed25519_lab root@192.168.1.35
 
 # Check both on same network
 ipconfig (Windows) or ifconfig (Unix)
@@ -255,13 +255,13 @@ ssh root@192.168.1.35 "docker ps"
 
 ```bash
 # Generate SSH key
-ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_lab -N ""
 
 # Copy key to Ubuntu
-ssh-copy-id -i ~/.ssh/id_ed25519 root@192.168.1.35
+ssh-copy-id -i ~/.ssh/id_ed25519_lab root@192.168.1.35
 
 # Test SSH connection
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
 
 # Start manager (Windows)
 start.bat
@@ -286,7 +286,7 @@ curl http://localhost:3000/api/status
 ✅ **SSH Authentication**
 - ED25519 key (modern & secure)
 - Passwordless (key-based)
-- ~/.ssh/id_ed25519 (local)
+- ~/.ssh/id_ed25519_lab (local)
 - ~/.ssh/authorized_keys (Ubuntu)
 
 ✅ **Credentials**
@@ -333,16 +333,16 @@ curl http://localhost:3000/api/status
 
 ```bash
 # Check all apps on Ubuntu
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps"
 
 # Check Frigate specifically
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker ps | grep frigate"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker ps | grep frigate"
 
 # Check Docker info on Ubuntu
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker info"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker info"
 
 # View disk usage
-ssh -i ~/.ssh/id_ed25519 root@192.168.1.35 "docker system df"
+ssh -i ~/.ssh/id_ed25519_lab root@192.168.1.35 "docker system df"
 ```
 
 ---

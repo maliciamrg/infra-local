@@ -9,3 +9,8 @@
 *.credentials
 *.password
 /node_modules/
+
+ansible/group_vars/ubuntu-server/local-secrets.yml
+/ui/dist/
+/ui/node_modules/
+/test-results/
