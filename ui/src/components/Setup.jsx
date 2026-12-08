@@ -1,0 +1,133 @@
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+
+function Setup({ socket, onShowConsole }) {
+  const [steps, setSteps] = useState([]);
+  const [running, setRunning] = useState(null);
+  const [dryRun, setDryRun] = useState(true);
+  const [message, setMessage] = useState(null);
+  const [preflight, setPreflight] = useState(null);
+
+  const checkPreflight = () =>
+    axios.get('/api/setup/preflight').then((r) => setPreflight(r.data)).catch(() => setPreflight(null));
+
+  const repair = async () => {
+    setMessage(null);
+    try {
+      await axios.post('/api/setup/repair');
+      setRunning('repair');
+      onShowConsole();
+    } catch (error) {
+      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+    }
+  };
+
+  useEffect(() => {
+    checkPreflight();
+    axios.get('/api/setup/steps').then((r) => {
+      setSteps(r.data.steps);
+      setRunning(r.data.running);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onDone = ({ id, success }) => {
+      setRunning(null);
+      if (id === 'repair') {
+        checkPreflight();
+        setMessage({ ok: success, text: success ? '✅ Ansible installed – you can run the steps now' : '❌ Automatic repair failed – see the Console tab' });
+        return;
+      }
+      setMessage({ ok: success, text: success ? `✅ ${id} finished successfully` : `❌ ${id} failed – see the Console tab` });
+    };
+    socket.on('setup:done', onDone);
+    return () => socket.off('setup:done', onDone);
+  }, [socket]);
+
+  const run = async (step) => {
+    const action = dryRun ? 'dry-run' : 'RUN';
+    if (!window.confirm(`${action}: ${step.label}\nTarget group: ${step.target}\n\nContinue?`)) return;
+    setMessage(null);
+    try {
+      await axios.post(`/api/setup/${step.id}/run`, { check: dryRun });
+      setRunning(step.id);
+      onShowConsole();
+    } catch (error) {
+      if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
+      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+    }
+  };
+
+  return (
+    <div className="dashboard">
+      {preflight && !preflight.ready && (
+        <div className="dashboard-info">
+          <h3>🔧 Ansible is not installed</h3>
+          {preflight.canRepair ? (
+            <p>The manager can install it for you automatically.</p>
+          ) : (
+            <p>{preflight.hint}</p>
+          )}
+          <div className="app-actions">
+            {preflight.canRepair && (
+              <button className="btn btn-start" disabled={!!running} onClick={repair}>
+                {running === 'repair' ? '⏳ Installing...' : '🔧 Repair automatically'}
+              </button>
+            )}
+            <button className="btn btn-secondary" onClick={checkPreflight}>🔄 Re-check</button>
+          </div>
+        </div>
+      )}
+      {preflight?.ready && preflight.mode === 'wsl' && (
+        <p className="app-description">Using Ansible inside WSL.</p>
+      )}
+      <div className="controls">
+        <label className="checkbox-label">
+          <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+          Dry-run only (no changes, recommended first)
+        </label>
+      </div>
+
+      {message && <div className={`status-badge ${message.ok ? 'running' : 'stopped'}`}>{message.text}</div>}
+
+      <div className="apps-grid">
+        {steps.map((step) => (
+          <div key={step.id} className="app-card">
+            <div className="app-header">
+              <span className="app-icon">{step.icon}</span>
+              <div>
+                <h3>{step.label}</h3>
+                <p className="app-description">{step.description}</p>
+                <p className="app-description">Target: <code>{step.target}</code></p>
+              </div>
+            </div>
+            <div className="app-actions">
+              <button
+                className="btn btn-start"
+                disabled={!!running || (preflight && !preflight.ready)}
+                onClick={() => run(step)}
+              >
+                {running === step.id ? '⏳ Running...' : dryRun ? '🧪 Dry-run' : '▶ Run'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="dashboard-info">
+        <h3>💡 How it works</h3>
+        <ul>
+          <li>Run steps in order: <strong>Install</strong>, then <strong>Deploy</strong>, then 3D printer.</li>
+          <li>Start with a dry-run, then untick the box to apply for real.</li>
+          <li>Output streams live in the <strong>Console</strong> tab.</li>
+          <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
+          <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
+          <li>Backup and maintenance of TrueNAS are intentionally not available here.</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export default Setup;
