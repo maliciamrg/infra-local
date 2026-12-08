@@ -76,7 +76,7 @@
         - name: Verify the NVIDIA setup targets Ubuntu
           ansible.builtin.assert:
             that:
-              - ansible_distribution == "Ubuntu"
+              - ansible_facts["distribution"] == "Ubuntu"
             fail_msg: This NVIDIA driver setup is supported only on Ubuntu hosts.
 
         - name: Install Ubuntu driver detection utility
@@ -153,11 +153,12 @@
             cmd: "docker info --format='{% raw %}{{json .Runtimes}}{% endraw %}'"
           register: docker_runtimes
           changed_when: false
+          check_mode: false
 
         - name: Configure NVIDIA Container Toolkit for Docker
           ansible.builtin.command:
             cmd: nvidia-ctk runtime configure --runtime=docker
-          when: "'nvidia' not in (docker_runtimes.stdout | from_json)"
+          when: "'nvidia' not in ((docker_runtimes.stdout | default('{}', true)) | from_json)"
           notify: Restart Docker for NVIDIA runtime
 
     - name: Ajouter l'utilisateur distant au groupe docker

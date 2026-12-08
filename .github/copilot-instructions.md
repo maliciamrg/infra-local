@@ -11,7 +11,7 @@ deployment project.
 - Keep the combined playbook order: TrueNAS backup, maintenance, audit, then
   Ubuntu install and application deployment, then 3D printer setup.
 - Keep the application Compose projects under root `docker/`, isolated by
-  service (`frigate`, `ollama`, `paperless`).
+  service (`frigate`, `ollama`, `paperless`, `rancher`).
 - Do not commit real secrets or local environment files.
 - Prefer `.env.example` patterns and placeholders over live values.
 - Avoid destructive operations against TrueNAS storage or network shares.
@@ -26,6 +26,12 @@ deployment project.
 - Keep Moonraker restricted to the configured trusted LAN; do not expose its
   API directly to the internet.
 - Validate YAML/Compose structure when editing deployment files.
+- Dashboard "Open" links must use the Ubuntu server host (`UBUNTU_HOST` via
+  `/api/config`), never `localhost`, and the service's real protocol (Frigate
+  and Rancher are HTTPS). Check host ports (`ss -ltn`, `docker ps`) before
+  assigning one; 80, 8000 and 9443 are taken. See the `managed-apps` skill.
+- Rancher runs on host ports 8080 (HTTP) and 8443 (HTTPS) with data in
+  `/srv/rancher/data`; do not recreate it or Frigate without approval.
 
 ## TrueNAS safety
 - Treat TrueNAS inventory and audit as read-only by default.

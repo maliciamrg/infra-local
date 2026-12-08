@@ -1,0 +1,12 @@
+services:
+  rancher:
+    container_name: rancher
+    image: rancher/rancher:latest
+    restart: unless-stopped
+    privileged: true
+    ports:
+      # Host ports 80/443 are used by other services; override in .env if needed.
+      - "${RANCHER_HTTP_PORT:-8080}:80"
+      - "${RANCHER_HTTPS_PORT:-8443}:443"
+    volumes:
+      - "${RANCHER_DATA_DIR:-/srv/rancher/data}:/var/lib/rancher"

@@ -1,8 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
 function Dashboard({ appStatus, onRefresh, loading }) {
   const [executing, setExecuting] = useState(null);
+  const [host, setHost] = useState(window.location.hostname);
+
+  useEffect(() => {
+    axios.get('/api/config')
+      .then((res) => res.data?.ubuntu_host && setHost(res.data.ubuntu_host))
+      .catch(() => {});
+  }, []);
 
   const apps = [
     {
@@ -10,7 +17,8 @@ function Dashboard({ appStatus, onRefresh, loading }) {
       label: 'Frigate (Video Surveillance)',
       icon: '📹',
       description: 'AI-powered video surveillance and object detection',
-      port: '8971'
+      port: '8971',
+      protocol: 'https'
     },
     {
       name: 'ollama',
@@ -25,6 +33,14 @@ function Dashboard({ appStatus, onRefresh, loading }) {
       icon: '📄',
       description: 'Manage and OCR your documents',
       port: '8000'
+    },
+    {
+      name: 'rancher',
+      label: 'Rancher (Container Management)',
+      icon: '🐮',
+      description: 'Centralized Docker and Kubernetes management',
+      port: '8443',
+      protocol: 'https'
     }
   ];
 
@@ -68,8 +84,8 @@ function Dashboard({ appStatus, onRefresh, loading }) {
                 {appStatus[app.name] ? '● Running' : '● Stopped'}
               </div>
               {appStatus[app.name] && (
-                <a href={`http://localhost:${app.port}`} target="_blank" rel="noopener noreferrer" className="app-link">
-                  Open → localhost:{app.port}
+                <a href={`${app.protocol || 'http'}://${host}:${app.port}`} target="_blank" rel="noopener noreferrer" className="app-link">
+                  Open → {host}:{app.port}
                 </a>
               )}
             </div>

@@ -33,6 +33,7 @@ const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
 const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
 const OLLAMA_DIR = process.env.OLLAMA_DIR || '/srv/ollama';
 const PAPERLESS_DIR = process.env.PAPERLESS_DIR || '/srv/paperless';
+const RANCHER_DIR = process.env.RANCHER_DIR || '/srv/rancher';
 
 // Middleware
 app.use(cors());
@@ -92,13 +93,19 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Host used by the UI to build links reachable from other LAN devices
+app.get('/api/config', (req, res) => {
+  res.json({ ubuntu_host: UBUNTU_HOST });
+});
+
 // Get application status
 app.get('/api/status', async (req, res) => {
   try {
     const status = {
       frigate: await checkContainerStatus('frigate'),
       ollama: await checkContainerStatus('ollama'),
-      paperless: await checkContainerStatus('paperless')
+      paperless: await checkContainerStatus('paperless'),
+      rancher: await checkContainerStatus('rancher')
     };
     res.json(status);
   } catch (error) {
@@ -115,7 +122,8 @@ app.post('/api/app/:name/start', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR
+      'paperless': PAPERLESS_DIR,
+      'rancher': RANCHER_DIR
     };
     
     const appDir = appDirs[name];
@@ -144,7 +152,8 @@ app.post('/api/app/:name/stop', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR
+      'paperless': PAPERLESS_DIR,
+      'rancher': RANCHER_DIR
     };
     
     const appDir = appDirs[name];
@@ -173,7 +182,8 @@ app.post('/api/app/:name/restart', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR
+      'paperless': PAPERLESS_DIR,
+      'rancher': RANCHER_DIR
     };
     
     const appDir = appDirs[name];
@@ -200,7 +210,8 @@ app.get('/api/app/:name/logs', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR
+      'paperless': PAPERLESS_DIR,
+      'rancher': RANCHER_DIR
     };
     
     const appDir = appDirs[name];
