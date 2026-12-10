@@ -11,7 +11,8 @@ deployment project.
 - Keep the combined playbook order: TrueNAS backup, maintenance, audit, then
   Ubuntu install and application deployment, then 3D printer setup.
 - Keep the application Compose projects under root `docker/`, isolated by
-  service (`frigate`, `ollama`, `paperless`, `rancher`).
+  service (`frigate`, `ollama`, `paperless`). Portainer is a standalone
+  container (not compose-managed) controlled by name from the dashboard.
 - Do not commit real secrets or local environment files.
 - Prefer `.env.example` patterns and placeholders over live values.
 - Avoid destructive operations against TrueNAS storage or network shares.
@@ -29,9 +30,14 @@ deployment project.
 - Dashboard "Open" links must use the Ubuntu server host (`UBUNTU_HOST` via
   `/api/config`), never `localhost`, and the service's real protocol (Frigate
   and Rancher are HTTPS). Check host ports (`ss -ltn`, `docker ps`) before
-  assigning one; 80, 8000 and 9443 are taken. See the `managed-apps` skill.
-- Rancher runs on host ports 8080 (HTTP) and 8443 (HTTPS) with data in
-  `/srv/rancher/data`; do not recreate it or Frigate without approval.
+  assigning one; 80, 8000, 9443, 11434 and 8010 are taken. See the `managed-apps` skill.
+- Ollama runs as a native systemd service on the Ubuntu host (port 11434),
+  installed by `ansible/playbooks/install-ollama.yml`;
+  Paperless runs from `/srv/paperless` on port 8010 with a server-side `.env`
+  (secrets generated there, never committed).
+- Portainer (existing container, HTTPS 9443, `restart: unless-stopped`) is the
+  container manager; do not recreate it. Rancher was removed; its data is kept
+  in `/srv/rancher/data`.
 
 ## TrueNAS safety
 - Treat TrueNAS inventory and audit as read-only by default.

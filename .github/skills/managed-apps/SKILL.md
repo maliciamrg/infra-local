@@ -1,6 +1,6 @@
 ---
 name: managed-apps
-description: Add, change or debug a Docker application managed by the Home Lab Manager dashboard (Frigate, Ollama, Paperless, Rancher). Use when adding a new service card, fixing an "Open" link, choosing host ports, or checking status/start/stop behavior.
+description: Add, change or debug a Docker application managed by the Home Lab Manager dashboard (Frigate, Ollama, Paperless, Portainer). Use when adding a service card, fixing an "Open" link, choosing host ports, showing first-login credentials, or checking status/start/stop behavior.
 ---
 
 # Managed apps
@@ -13,17 +13,32 @@ Each app needs three aligned pieces:
    (`checkContainerStatus('<name>')`) and in every `appDirs` map
    (start, stop, restart, logs).
 3. `ui/src/components/Dashboard.jsx`: entry in `apps` with `name`, `label`,
-   `icon`, `description`, `port`, and `protocol: 'https'` when needed.
+   `icon`, `description`, `port`, `protocol: 'https'` when needed, and
+   `credentials: true` to show a "Show login" button.
+
+Standalone apps without a compose project go in `STANDALONE_APPS` in
+`api/server.js`: `portainer` (kind `docker`) and `ollama` (kind `systemd`, a native
+service on the host already serving 11434, installed by
+`ansible/playbooks/install-ollama.yml` - do not deploy the Docker Ollama next
+to it). They are controlled with `docker ...` / `systemctl ...`; skip step 1 and
+the `appDirs` maps for them.
+
+Credentials: `/api/app/:name/credentials` reads them on demand over SSH (quiet
+mode, not streamed to Socket.IO, never stored in the repo). Sources: Frigate
+(generated password in container logs), Paperless (`PAPERLESS_ADMIN_*` in
+`/srv/paperless/.env`, generated on the server at deploy time with `openssl rand`).
+Apps without a readable login use `loginNote` in `Dashboard.jsx` instead.
 
 ## Rules
 
 - Open links use `http(s)://<host>:<port>` where host comes from `/api/config`
   (`UBUNTU_HOST`). Never hardcode `localhost`: links must work from other LAN devices.
-- Verify the real protocol before choosing it: Frigate 8971 and Rancher are
-  HTTPS only (self-signed for Rancher); plain HTTP returns 400.
+- Verify the real protocol before choosing it: Frigate 8971 and Portainer 9443 are
+  HTTPS only; plain HTTP returns 400.
 - Check host ports before choosing: `ssh ... "ss -ltn"` and `docker ps`.
   In use: 80 (host web server), 8000/9443 (Portainer), 8971/8554/8555 (Frigate),
-  8080->80 and 8443->443 (Rancher). Paperless's default 8000 conflicts with Portainer.
+  11434 (native Ollama), 8010 (Paperless).
+  Paperless uses 8010 because 8000 is Portainer's.
 - Use `restart: unless-stopped`; keep data under `/srv/<app>/...`.
 - Never recreate or modify working containers/volumes; back up configs first.
 - Verify with `curl -sk` against `https://<UBUNTU_HOST>:<port>` from another machine,

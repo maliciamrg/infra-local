@@ -1,303 +1,132 @@
 import { test, expect } from '@playwright/test';
 import axios from 'axios';
+import https from 'https';
 
+// Read-only suite: it never starts, stops or restarts a service.
 const BASE_URL = 'http://localhost:3000';
-const APPS = ['frigate', 'ollama', 'paperless'];
+const APPS = [
+  { name: 'frigate', label: 'Frigate', port: '8971', protocol: 'https', login: true },
+  { name: 'ollama', label: 'Ollama', port: '11434', protocol: 'http', login: false },
+  { name: 'paperless', label: 'Paperless', port: '8010', protocol: 'http', login: true },
+  { name: 'portainer', label: 'Portainer', port: '9443', protocol: 'https', login: false }
+];
 
-test.describe('Application Management Dashboard', () => {
-  test('dashboard loads successfully', async ({ page }) => {
-    await page.goto('/');
-    
-    // Wait for dashboard to load
-    await expect(page.locator('text=Home Lab Manager')).toBeVisible();
-    
-    // Verify all apps are visible
+const insecure = new https.Agent({ rejectUnauthorized: false });
+
+const openDashboard = async (page) => {
+  await page.goto('/');
+  await page.locator('button.tab:has-text("Dashboard")').click();
+  // Status is read over SSH and can take a while
+  await expect(page.locator('.app-card')).toHaveCount(APPS.length, { timeout: 30000 });
+};
+
+test.describe('API', () => {
+  test('health and config expose the Ubuntu host', async () => {
+    const health = await axios.get(`${BASE_URL}/api/health`);
+    expect(health.data.status).toBe('ok');
+
+    const config = await axios.get(`${BASE_URL}/api/config`);
+    expect(config.data.ubuntu_host).toBeTruthy();
+  });
+
+  test('status reports every managed app as a boolean', async () => {
+    const { data } = await axios.get(`${BASE_URL}/api/status`);
     for (const app of APPS) {
-      await expect(page.locator(`text=${app}`)).toBeVisible();
+      expect(typeof data[app.name]).toBe('boolean');
     }
-    
-    // Take screenshot
-    await page.screenshot({ path: 'reports/screenshots/01-dashboard-loaded.png' });
   });
 
-  test('displays application status correctly', async ({ page }) => {
-    await page.goto('/');
-    
-    // Wait for status to load
-    await page.waitForTimeout(1000);
-    
-    // Verify status badges exist
-    const statusBadges = await page.locator('.status-badge').count();
-    expect(statusBadges).toBeGreaterThan(0);
-    
-    await page.screenshot({ path: 'reports/screenshots/02-app-status.png' });
+  test('credentials endpoint only serves known apps', async () => {
+    const res = await axios.get(`${BASE_URL}/api/app/unknown/credentials`, { validateStatus: () => true });
+    expect(res.status).toBe(404);
+  });
+
+  test('unknown app actions are rejected', async () => {
+    const res = await axios.post(`${BASE_URL}/api/app/unknown/start`, {}, { validateStatus: () => true });
+    expect(res.status).toBe(404);
   });
 });
 
-test.describe('Application Lifecycle - Frigate', () => {
-  test('start frigate application', async ({ page }) => {
-    // Check if already running and stop it first
-    try {
-      await axios.post(`${BASE_URL}/api/app/frigate/stop`);
-      await page.waitForTimeout(3000);
-    } catch (e) {
-      // App might already be stopped
-    }
-
+test.describe('Dashboard', () => {
+  test('page loads with all tabs', async ({ page }) => {
     await page.goto('/');
-    
-    // Find and click start button for frigate
-    const fregateCard = page.locator('.app-card:has-text("Frigate")').first();
-    const startButton = fregateCard.locator('.btn-start');
-    
-    await startButton.click();
-    await page.waitForTimeout(5000);
-    
-    // Verify status changed to running
-    const status = await axios.get(`${BASE_URL}/api/status`);
-    expect(status.data.frigate).toBe(true);
-    
-    await page.screenshot({ path: 'reports/screenshots/03-frigate-started.png' });
+    await expect(page.locator('h1:has-text("Home Lab Manager")')).toBeVisible();
+    for (const tab of ['Prerequisites', 'Setup', 'Dashboard', 'Tests', 'Console']) {
+      await expect(page.locator(`button.tab:has-text("${tab}")`)).toBeVisible();
+    }
   });
 
-  test('verify frigate web interface is accessible', async ({ page }) => {
-    // Start frigate first
-    try {
-      await axios.post(`${BASE_URL}/api/app/frigate/start`);
-      await page.waitForTimeout(5000);
-    } catch (e) {
-      console.log('Frigate start request sent');
+  test('shows one card per app with status and controls', async ({ page }) => {
+    await openDashboard(page);
+    for (const app of APPS) {
+      const card = page.locator(`.app-card:has-text("${app.label}")`).first();
+      await expect(card.locator('.status-badge')).toBeVisible();
+      await expect(card.locator('.btn-start')).toBeVisible();
+      await expect(card.locator('.btn-restart')).toBeVisible();
+      await expect(card.locator('.btn-stop')).toBeVisible();
     }
-
-    // Try to access frigate web interface
-    const response = await page.goto('http://localhost:8971', { waitUntil: 'domcontentloaded' });
-    
-    // Frigate should respond with 200 or 302 (redirect)
-    expect([200, 302].includes(response?.status() ?? 0)).toBeTruthy();
-    
-    await page.screenshot({ path: 'reports/screenshots/04-frigate-web.png' });
+    await page.screenshot({ path: 'reports/screenshots/dashboard.png' });
   });
 
-  test('restart frigate application', async ({ page }) => {
-    await page.goto('/');
-    
-    const fregateCard = page.locator('.app-card:has-text("Frigate")').first();
-    const restartButton = fregateCard.locator('.btn-restart');
-    
-    if (await restartButton.isEnabled()) {
-      await restartButton.click();
-      await page.waitForTimeout(5000);
-      
-      // Verify it's still running
-      const status = await axios.get(`${BASE_URL}/api/status`);
-      expect(status.data.frigate).toBe(true);
+  test('Open links use the server host, never localhost', async ({ page }) => {
+    await openDashboard(page);
+    const { data: status } = await axios.get(`${BASE_URL}/api/status`);
+    const { data: config } = await axios.get(`${BASE_URL}/api/config`);
+
+    for (const app of APPS) {
+      // The link is only rendered while the app is running
+      if (!status[app.name]) continue;
+      const link = page.locator(`.app-card:has-text("${app.label}") a.app-link`).first();
+      const href = await link.getAttribute('href');
+      expect(href).toBe(`${app.protocol}://${config.ubuntu_host}:${app.port}`);
+      expect(href).not.toContain('localhost');
     }
-    
-    await page.screenshot({ path: 'reports/screenshots/05-frigate-restarted.png' });
   });
 
-  test('stop frigate application', async ({ page }) => {
-    await page.goto('/');
-    
-    const fregateCard = page.locator('.app-card:has-text("Frigate")').first();
-    const stopButton = fregateCard.locator('.btn-stop');
-    
-    if (await stopButton.isEnabled()) {
-      await stopButton.click();
-      await page.waitForTimeout(3000);
-      
-      // Verify status is stopped
-      const status = await axios.get(`${BASE_URL}/api/status`);
-      expect(status.data.frigate).toBe(false);
+  test('login controls match the apps that expose credentials', async ({ page }) => {
+    await openDashboard(page);
+    for (const app of APPS) {
+      const card = page.locator(`.app-card:has-text("${app.label}")`).first();
+      const button = card.locator('button:has-text("Show login")');
+      await expect(button).toHaveCount(app.login ? 1 : 0);
     }
-    
-    await page.screenshot({ path: 'reports/screenshots/06-frigate-stopped.png' });
+  });
+
+  test('refresh button keeps the cards displayed', async ({ page }) => {
+    await openDashboard(page);
+    await page.locator('button:has-text("Refresh")').click();
+    await expect(page.locator('.app-card')).toHaveCount(APPS.length);
   });
 });
 
-test.describe('Application Lifecycle - Ollama', () => {
-  test('start ollama application', async ({ page }) => {
-    // Stop it first if running
-    try {
-      await axios.post(`${BASE_URL}/api/app/ollama/stop`);
-      await page.waitForTimeout(2000);
-    } catch (e) {
-      // May already be stopped
-    }
-
+test.describe('Other tabs', () => {
+  test('tests tab is accessible', async ({ page }) => {
     await page.goto('/');
-    
-    const ollamaCard = page.locator('.app-card:has-text("Ollama")').first();
-    const startButton = ollamaCard.locator('.btn-start');
-    
-    await startButton.click();
-    await page.waitForTimeout(4000);
-    
-    const status = await axios.get(`${BASE_URL}/api/status`);
-    expect(status.data.ollama).toBe(true);
-    
-    await page.screenshot({ path: 'reports/screenshots/07-ollama-started.png' });
+    await page.locator('button.tab:has-text("Tests")').click();
+    await expect(page.locator('button.tab.active:has-text("Tests")')).toBeVisible();
   });
 
-  test('verify ollama API is accessible', async ({ page }) => {
-    // Start ollama first
-    try {
-      await axios.post(`${BASE_URL}/api/app/ollama/start`);
-      await page.waitForTimeout(3000);
-    } catch (e) {
-      console.log('Ollama start request sent');
-    }
-
-    // Check if ollama API is responding
-    try {
-      const response = await axios.get('http://localhost:11434/api/tags', { validateStatus: () => true });
-      expect([200, 500].includes(response.status)).toBeTruthy(); // 500 if no models, but API is up
-    } catch (e) {
-      console.log('Ollama API not yet available');
-    }
-    
-    await page.screenshot({ path: 'reports/screenshots/08-ollama-api.png' });
-  });
-
-  test('stop ollama application', async ({ page }) => {
+  test('console tab is accessible', async ({ page }) => {
     await page.goto('/');
-    
-    const ollamaCard = page.locator('.app-card:has-text("Ollama")').first();
-    const stopButton = ollamaCard.locator('.btn-stop');
-    
-    if (await stopButton.isEnabled()) {
-      await stopButton.click();
-      await page.waitForTimeout(2000);
-      
-      const status = await axios.get(`${BASE_URL}/api/status`);
-      expect(status.data.ollama).toBe(false);
-    }
-    
-    await page.screenshot({ path: 'reports/screenshots/09-ollama-stopped.png' });
-  });
-});
-
-test.describe('Application Lifecycle - Paperless', () => {
-  test('start paperless application', async ({ page }) => {
-    // Stop it first
-    try {
-      await axios.post(`${BASE_URL}/api/app/paperless/stop`);
-      await page.waitForTimeout(3000);
-    } catch (e) {
-      // May already be stopped
-    }
-
-    await page.goto('/');
-    
-    const paperlessCard = page.locator('.app-card:has-text("Paperless")').first();
-    const startButton = paperlessCard.locator('.btn-start');
-    
-    await startButton.click();
-    await page.waitForTimeout(6000); // Paperless needs more time to start
-    
-    const status = await axios.get(`${BASE_URL}/api/status`);
-    expect(status.data.paperless).toBe(true);
-    
-    await page.screenshot({ path: 'reports/screenshots/10-paperless-started.png' });
-  });
-
-  test('verify paperless web interface is accessible', async ({ page }) => {
-    // Start paperless first
-    try {
-      await axios.post(`${BASE_URL}/api/app/paperless/start`);
-      await page.waitForTimeout(5000);
-    } catch (e) {
-      console.log('Paperless start request sent');
-    }
-
-    // Try to access paperless
-    const response = await page.goto('http://localhost:8000', { waitUntil: 'domcontentloaded' });
-    
-    // Paperless should respond
-    expect([200, 302].includes(response?.status() ?? 0)).toBeTruthy();
-    
-    await page.screenshot({ path: 'reports/screenshots/11-paperless-web.png' });
-  });
-
-  test('stop paperless application', async ({ page }) => {
-    await page.goto('/');
-    
-    const paperlessCard = page.locator('.app-card:has-text("Paperless")').first();
-    const stopButton = paperlessCard.locator('.btn-stop');
-    
-    if (await stopButton.isEnabled()) {
-      await stopButton.click();
-      await page.waitForTimeout(3000);
-      
-      const status = await axios.get(`${BASE_URL}/api/status`);
-      expect(status.data.paperless).toBe(false);
-    }
-    
-    await page.screenshot({ path: 'reports/screenshots/12-paperless-stopped.png' });
-  });
-});
-
-test.describe('Test Runner Interface', () => {
-  test('test runner tab is accessible', async ({ page }) => {
-    await page.goto('/');
-    
-    // Click on Tests tab
-    await page.locator('button:has-text("✅ Tests")').click();
-    await page.waitForTimeout(1000);
-    
-    // Verify test runner is visible
-    await expect(page.locator('text=Test')).toBeVisible();
-    
-    await page.screenshot({ path: 'reports/screenshots/13-test-runner.png' });
-  });
-
-  test('console tab shows command output', async ({ page }) => {
-    await page.goto('/');
-    
-    // Click on Console tab
-    await page.locator('button:has-text("💻 Console")').click();
-    await page.waitForTimeout(500);
-    
-    // Verify console is visible
+    await page.locator('button.tab:has-text("Console")').click();
     await expect(page.locator('.console')).toBeVisible();
-    
-    await page.screenshot({ path: 'reports/screenshots/14-console.png' });
   });
 });
 
-test.describe('Status Refresh', () => {
-  test('refresh button updates app status', async ({ page }) => {
-    await page.goto('/');
-    
-    // Start an app
-    const fregateCard = page.locator('.app-card:has-text("Frigate")').first();
-    const startButton = fregateCard.locator('.btn-start');
-    
-    if (await startButton.isEnabled()) {
-      await startButton.click();
-      await page.waitForTimeout(3000);
-      
-      // Click refresh
-      await page.locator('button:has-text("🔄 Refresh")').click();
-      await page.waitForTimeout(1000);
-      
-      // Verify status is updated
-      const badges = await page.locator('.status-badge').allTextContents();
-      expect(badges.some(b => b.includes('Running'))).toBeTruthy();
-    }
-    
-    await page.screenshot({ path: 'reports/screenshots/15-refresh-status.png' });
-  });
-});
+test.describe('Running apps are reachable on the LAN', () => {
+  for (const app of APPS) {
+    test(`${app.name} answers on its dashboard URL`, async () => {
+      const { data: status } = await axios.get(`${BASE_URL}/api/status`);
+      test.skip(!status[app.name], `${app.name} is not running`);
 
-test.describe('Error Handling', () => {
-  test('displays error when docker command fails', async ({ page }) => {
-    // This test would catch invalid compose files or missing containers
-    await page.goto('/');
-    
-    // If we got here without errors, the app handles errors gracefully
-    await expect(page.locator('.app-card')).toHaveCount(3);
-    
-    await page.screenshot({ path: 'reports/screenshots/16-error-handling.png' });
-  });
+      const { data: config } = await axios.get(`${BASE_URL}/api/config`);
+      const response = await axios.get(`${app.protocol}://${config.ubuntu_host}:${app.port}/`, {
+        httpsAgent: insecure,
+        maxRedirects: 0,
+        timeout: 10000,
+        validateStatus: () => true
+      });
+      expect([200, 301, 302, 303, 307, 308]).toContain(response.status);
+    });
+  }
 });

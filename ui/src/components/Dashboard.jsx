@@ -4,7 +4,20 @@ import axios from 'axios';
 function Dashboard({ appStatus, onRefresh, loading }) {
   const [executing, setExecuting] = useState(null);
   const [host, setHost] = useState(window.location.hostname);
+  const [creds, setCreds] = useState({});
 
+  const toggleCredentials = async (appName) => {
+    if (creds[appName]) {
+      setCreds((c) => ({ ...c, [appName]: null }));
+      return;
+    }
+    try {
+      const res = await axios.get(`/api/app/${appName}/credentials`);
+      setCreds((c) => ({ ...c, [appName]: res.data }));
+    } catch (error) {
+      setCreds((c) => ({ ...c, [appName]: { found: false, note: 'Could not read credentials from the server.' } }));
+    }
+  };
   useEffect(() => {
     axios.get('/api/config')
       .then((res) => res.data?.ubuntu_host && setHost(res.data.ubuntu_host))
@@ -18,29 +31,33 @@ function Dashboard({ appStatus, onRefresh, loading }) {
       icon: '📹',
       description: 'AI-powered video surveillance and object detection',
       port: '8971',
-      protocol: 'https'
+      protocol: 'https',
+      credentials: true
     },
     {
       name: 'ollama',
       label: 'Ollama (Local LLM)',
       icon: '🤖',
       description: 'Run large language models locally',
-      port: '11434'
+      port: '11434',
+      loginNote: 'No login: open API, native service on the server (model: llama3.1:8b). Keep it on the trusted LAN.'
     },
     {
       name: 'paperless',
       label: 'Paperless-ngx (Document Management)',
       icon: '📄',
       description: 'Manage and OCR your documents',
-      port: '8000'
+      port: '8010',
+      credentials: true
     },
     {
-      name: 'rancher',
-      label: 'Rancher (Container Management)',
-      icon: '🐮',
-      description: 'Centralized Docker and Kubernetes management',
-      port: '8443',
-      protocol: 'https'
+      name: 'portainer',
+      label: 'Portainer (Container Management)',
+      icon: '🐳',
+      description: 'Manage Docker containers, images, volumes and networks',
+      port: '9443',
+      protocol: 'https',
+      loginNote: 'Login is the admin account you created in Portainer (not stored here).'
     }
   ];
 
@@ -89,6 +106,25 @@ function Dashboard({ appStatus, onRefresh, loading }) {
                 </a>
               )}
             </div>
+
+            {app.loginNote && <p className="app-description">🔑 {app.loginNote}</p>}
+            {app.credentials && (
+              <div className="app-credentials">
+                <button className="btn btn-secondary" onClick={() => toggleCredentials(app.name)}>
+                  {creds[app.name] ? '🙈 Hide login' : '🔑 Show login'}
+                </button>
+                {creds[app.name]?.found && (
+                  <div>
+                    <p>User: <code>{creds[app.name].username}</code></p>
+                    <p>Password: <code>{creds[app.name].password}</code></p>
+                    {app.credentialsHint && <p className="app-description">{app.credentialsHint}</p>}
+                  </div>
+                )}
+                {creds[app.name] && !creds[app.name].found && (
+                  <p className="app-description">{creds[app.name].note}</p>
+                )}
+              </div>
+            )}
 
             <div className="app-actions">
               <button

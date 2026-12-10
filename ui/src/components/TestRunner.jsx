@@ -61,6 +61,14 @@ function TestRunner({ socket }) {
   const totalTests = passCount + failCount;
   const successRate = totalTests > 0 ? Math.round((passCount / totalTests) * 100) : 0;
 
+  // Playwright JSON nests describe blocks inside file suites; flatten to groups with specs
+  const collectSuites = (list = []) =>
+    list.flatMap((s) => [
+      ...(s.specs?.length ? [{ title: s.title, specs: s.specs }] : []),
+      ...collectSuites(s.suites)
+    ]);
+  const suites = collectSuites(results?.suites);
+
   return (
     <div className="test-runner">
       <div className="test-controls">
@@ -105,34 +113,29 @@ function TestRunner({ socket }) {
         </div>
       )}
 
-      {results?.suites && (
+      {suites.length > 0 && (
         <div className="test-suites">
           <h3>Test Suites</h3>
-          {results.suites.map((suite, idx) => (
-            <div key={idx} className={`test-suite ${suite.stats.expected > 0 ? 'pass' : 'fail'}`}>
-              <div className="suite-header">
-                <h4>{suite.title}</h4>
-                <span className="suite-stats">
-                  {suite.stats.expected} passed, {suite.stats.unexpected} failed
-                </span>
-              </div>
-
-              {suite.specs && suite.specs.map((spec, specIdx) => (
-                <div key={specIdx} className={`test-spec ${spec.ok ? 'pass' : 'fail'}`}>
-                  <div className="spec-title">
-                    {spec.ok ? '✅' : '❌'} {spec.title}
-                  </div>
-                  {spec.tests && spec.tests.map((test, testIdx) => (
-                    <div key={testIdx} className={`test-item ${test.ok ? 'pass' : 'fail'}`}>
-                      <span className="test-status">{test.ok ? '✓' : '✗'}</span>
-                      <span className="test-name">{test.title}</span>
-                      {test.duration && <span className="test-duration">{test.duration}ms</span>}
-                    </div>
-                  ))}
+          {suites.map((suite, idx) => {
+            const passed = suite.specs.filter((s) => s.ok).length;
+            const failed = suite.specs.length - passed;
+            return (
+              <div key={idx} className={`test-suite ${failed === 0 ? 'pass' : 'fail'}`}>
+                <div className="suite-header">
+                  <h4>{suite.title}</h4>
+                  <span className="suite-stats">{passed} passed, {failed} failed</span>
                 </div>
-              ))}
-            </div>
-          ))}
+
+                {suite.specs.map((spec, specIdx) => (
+                  <div key={specIdx} className={`test-spec ${spec.ok ? 'pass' : 'fail'}`}>
+                    <div className="spec-title">
+                      {spec.ok ? '✅' : '❌'} {spec.title}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
 

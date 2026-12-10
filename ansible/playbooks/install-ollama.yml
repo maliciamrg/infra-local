@@ -1,0 +1,95 @@
+---
+# Native Ollama service on the Ubuntu host (listens on LAN port 11434).
+# Idempotent: skips the installer when the binary exists, never removes models.
+- name: Install Ollama on the Ubuntu server
+  hosts: ubuntu
+  become: true
+
+  vars:
+    ollama_host: "0.0.0.0:11434"
+    # Models are pulled only when missing; keep the list small (disk space).
+    ollama_models:
+      - llama3.1:8b
+
+  tasks:
+    - name: Install prerequisites for the Ollama installer
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+          - zstd
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Check whether Ollama is already installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/ollama
+      register: ollama_binary
+
+    - name: Download the official Ollama install script
+      ansible.builtin.get_url:
+        url: https://ollama.com/install.sh
+        dest: /tmp/ollama-install.sh
+        mode: "0700"
+      when: not ollama_binary.stat.exists
+
+    - name: Run the official Ollama install script
+      ansible.builtin.command:
+        cmd: /tmp/ollama-install.sh
+        creates: /usr/local/bin/ollama
+      when: not ollama_binary.stat.exists
+
+    - name: Remove the install script
+      ansible.builtin.file:
+        path: /tmp/ollama-install.sh
+        state: absent
+
+    - name: Create the Ollama systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/ollama.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Expose Ollama on the trusted LAN
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ollama.service.d/override.conf
+        content: |
+          [Service]
+          Environment="OLLAMA_HOST={{ ollama_host }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Ollama
+
+    - name: Enable and start Ollama
+      ansible.builtin.systemd:
+        name: ollama
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Wait for the Ollama API
+      ansible.builtin.uri:
+        url: http://127.0.0.1:11434/api/tags
+        return_content: true
+      register: ollama_tags
+      retries: 15
+      delay: 2
+      until: ollama_tags.status == 200
+
+    - name: Pull missing Ollama models
+      ansible.builtin.command:
+        cmd: "ollama pull {{ item }}"
+      loop: "{{ ollama_models }}"
+      when: item not in (ollama_tags.json.models | map(attribute='name') | list)
+      changed_when: true
+
+  handlers:
+    - name: Restart Ollama
+      ansible.builtin.systemd:
+        name: ollama
+        state: restarted
+        daemon_reload: true

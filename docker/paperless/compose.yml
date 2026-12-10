@@ -38,7 +38,7 @@ services:
       PAPERLESS_ADMIN_USER: "${PAPERLESS_ADMIN_USER:-admin}"
       PAPERLESS_ADMIN_PASSWORD: "${PAPERLESS_ADMIN_PASSWORD:?Définir PAPERLESS_ADMIN_PASSWORD dans .env}"
       PAPERLESS_OCR_LANGUAGE: fra
-      PAPERLESS_URL: http://localhost:${PAPERLESS_PORT:-8000}
+      PAPERLESS_URL: "${PAPERLESS_URL:-http://localhost:${PAPERLESS_PORT:-8000}}"
     volumes:
       - "${PAPERLESS_DATA_DIR:-/srv/paperless/data}:/usr/src/paperless/data"
       - "${PAPERLESS_MEDIA_DIR:-/srv/paperless/media}:/usr/src/paperless/media"

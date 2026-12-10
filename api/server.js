@@ -33,30 +33,37 @@ const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
 const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
 const OLLAMA_DIR = process.env.OLLAMA_DIR || '/srv/ollama';
 const PAPERLESS_DIR = process.env.PAPERLESS_DIR || '/srv/paperless';
-const RANCHER_DIR = process.env.RANCHER_DIR || '/srv/rancher';
+
+// Standalone apps (not managed by a compose project) controlled directly by name.
+// kind 'docker' = plain container, 'systemd' = native service on the Ubuntu host.
+const STANDALONE_APPS = {
+  portainer: { kind: 'docker' },
+  ollama: { kind: 'systemd' }
+};
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../ui/dist')));
 
-// Execute SSH command on Ubuntu host
-const executeSSHCommand = async (command) => {
+// Execute SSH command on Ubuntu host. Pass quiet=true to keep output off the
+// shared Socket.IO console (used for credentials).
+const executeSSHCommand = async (command, quiet = false, timeoutMs = 300000) => {
   return new Promise((resolve, reject) => {
-    const sshCmd = `ssh -i ${UBUNTU_SSH_KEY} -p ${UBUNTU_PORT} ${UBUNTU_USER}@${UBUNTU_HOST} "${command.replace(/"/g, '\\"')}"`;
+    const sshCmd = `ssh -o BatchMode=yes -o ConnectTimeout=8 -i ${UBUNTU_SSH_KEY} -p ${UBUNTU_PORT} ${UBUNTU_USER}@${UBUNTU_HOST} "${command.replace(/"/g, '\\"')}"`;
     
-    const childProcess = exec(sshCmd, { maxBuffer: 10 * 1024 * 1024 });
+    const childProcess = exec(sshCmd, { maxBuffer: 10 * 1024 * 1024, timeout: timeoutMs });
     let stdout = '';
     let stderr = '';
 
     childProcess.stdout?.on('data', (data) => {
       stdout += data;
-      io.emit('command:output', { type: 'stdout', data: data.toString() });
+      if (!quiet) io.emit('command:output', { type: 'stdout', data: data.toString() });
     });
 
     childProcess.stderr?.on('data', (data) => {
       stderr += data;
-      io.emit('command:output', { type: 'stderr', data: data.toString() });
+      if (!quiet) io.emit('command:output', { type: 'stderr', data: data.toString() });
     });
 
     childProcess.on('close', (code) => {
@@ -69,14 +76,20 @@ const executeSSHCommand = async (command) => {
   });
 };
 
-// Check if Docker container is running on Ubuntu
-const checkContainerStatus = async (containerName) => {
+// Check if an app is running on Ubuntu (exact container name, or systemd unit)
+const checkContainerStatus = async (name) => {
   try {
-    const command = `docker ps --filter "name=${containerName}" --format "{{.State}}"`;
-    const { stdout } = await executeSSHCommand(command);
+    if (STANDALONE_APPS[name]?.kind === 'systemd') {
+      const { stdout } = await executeSSHCommand(`systemctl is-active ${name}`, true, 15000);
+      return stdout.trim() === 'active';
+    }
+    const command = `docker ps --filter "name=^/${name}$" --format "{{.State}}"`;
+    const { stdout } = await executeSSHCommand(command, true, 15000);
     return stdout.trim() === 'running';
   } catch (error) {
-    console.error(`Error checking ${containerName}:`, error.message);
+    if (!/inactive|failed|unknown/.test(error.message)) {
+      console.error(`Error checking ${name}:`, error.message);
+    }
     return false;
   }
 };
@@ -98,15 +111,75 @@ app.get('/api/config', (req, res) => {
   res.json({ ubuntu_host: UBUNTU_HOST });
 });
 
+// First-login credentials, read on demand from the server (never stored in the repo).
+// Frigate: generated password in container logs. Paperless: admin entry in /srv/paperless/.env.
+// Changed passwords are not tracked.
+app.get('/api/app/:name/credentials', async (req, res) => {
+  const { name } = req.params;
+  const sources = {
+    frigate: {
+      command: `docker logs frigate 2>&1 | grep -E 'User: |Password: ' | tail -n 2`,
+      parse: (out) => ({
+        username: out.match(/User:\s*(\S+)/)?.[1],
+        password: out.match(/Password:\s*(\S+)/)?.[1]
+      })
+    },
+    paperless: {
+      command: `grep -E '^PAPERLESS_ADMIN_(USER|PASSWORD)=' ${PAPERLESS_DIR}/.env`,
+      parse: (out) => ({
+        username: out.match(/PAPERLESS_ADMIN_USER=(.*)/)?.[1]?.trim(),
+        password: out.match(/PAPERLESS_ADMIN_PASSWORD=(.*)/)?.[1]?.trim()
+      })
+    }
+  };
+  const source = sources[name];
+  if (!source) return res.status(404).json({ error: `No credentials available for ${name}` });
+  try {
+    const { stdout } = await executeSSHCommand(source.command, true);
+    const creds = source.parse(stdout);
+    if (!creds.password) {
+      return res.json({ found: false, note: 'Not found in container logs (already rotated or password changed).' });
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ found: true, ...creds });
+  } catch (error) {
+    res.status(500).json({ error: 'Could not read credentials from the server' });
+  }
+});
+
+// Start/stop/restart/logs for standalone apps (no compose project)
+app.all('/api/app/:name/:action', async (req, res, next) => {
+  const { name, action } = req.params;
+  const app_ = STANDALONE_APPS[name];
+  const verbs = { start: 'start', stop: 'stop', restart: 'restart', logs: 'logs --tail 100' };
+  if (!app_ || !verbs[action]) return next();
+  try {
+    io.emit('command:start', { app: name, action });
+    let command = `docker ${verbs[action]} ${name}`;
+    if (app_.kind === 'systemd') {
+      command = action === 'logs'
+        ? `journalctl -u ${name} -n 100 --no-pager`
+        : `systemctl ${action} ${name}`;
+    }
+    const { stdout } = await executeSSHCommand(command);
+    if (action === 'logs') return res.json({ logs: stdout });
+    await new Promise(r => setTimeout(r, 1500));
+    const running = await checkContainerStatus(name);
+    const success = action === 'stop' ? !running : running;
+    io.emit('command:complete', { app: name, action, success });
+    res.json({ success: true, running });
+  } catch (error) {
+    io.emit('command:error', { app: name, error: error.message });
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get application status
 app.get('/api/status', async (req, res) => {
   try {
-    const status = {
-      frigate: await checkContainerStatus('frigate'),
-      ollama: await checkContainerStatus('ollama'),
-      paperless: await checkContainerStatus('paperless'),
-      rancher: await checkContainerStatus('rancher')
-    };
+    const names = ['frigate', 'ollama', 'paperless', 'portainer'];
+    const results = await Promise.all(names.map((n) => checkContainerStatus(n)));
+    const status = Object.fromEntries(names.map((n, i) => [n, results[i]]));
     res.json(status);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -122,8 +195,7 @@ app.post('/api/app/:name/start', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR,
-      'rancher': RANCHER_DIR
+      'paperless': PAPERLESS_DIR
     };
     
     const appDir = appDirs[name];
@@ -152,8 +224,7 @@ app.post('/api/app/:name/stop', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR,
-      'rancher': RANCHER_DIR
+      'paperless': PAPERLESS_DIR
     };
     
     const appDir = appDirs[name];
@@ -182,8 +253,7 @@ app.post('/api/app/:name/restart', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR,
-      'rancher': RANCHER_DIR
+      'paperless': PAPERLESS_DIR
     };
     
     const appDir = appDirs[name];
@@ -210,8 +280,7 @@ app.get('/api/app/:name/logs', async (req, res) => {
     const appDirs = {
       'frigate': FRIGATE_DIR,
       'ollama': OLLAMA_DIR,
-      'paperless': PAPERLESS_DIR,
-      'rancher': RANCHER_DIR
+      'paperless': PAPERLESS_DIR
     };
     
     const appDir = appDirs[name];
@@ -230,8 +299,10 @@ app.get('/api/app/:name/logs', async (req, res) => {
 const SETUP_STEPS = [
   { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
+  { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama',
+    description: 'Installs the native Ollama service (port 11434) and pulls the default model.', target: 'ubuntu' },
   { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications',
-    description: 'Deploys Frigate, Ollama and Paperless Compose projects.', target: 'ubuntu' },
+    description: 'Deploys the Frigate Compose project.', target: 'ubuntu' },
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',

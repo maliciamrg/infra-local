@@ -3,5 +3,6 @@
 - import_playbook: maintenance.yml
 - import_playbook: audit.yml
 - import_playbook: install.yml
+- import_playbook: install-ollama.yml
 - import_playbook: deploy-apps.yml
 - import_playbook: 3d-printer.yml

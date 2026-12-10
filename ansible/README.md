@@ -36,3 +36,16 @@ firewall, and do not expose it to the Internet.
 Before printing, verify the MCU serial, board and wiring settings, axes,
 endstops, temperatures, and movement direction. Calibrate Z-offset and the
 first layer manually. The playbook does not migrate gcodes or history.
+
+## Ollama (Ubuntu)
+
+`playbooks/install-ollama.yml` (also imported by `site.yml` after `install.yml`)
+installs Ollama as a native systemd service with the official installer, exposes
+it on port 11434 through a drop-in (`OLLAMA_HOST`), enables it at boot and pulls
+the models listed in `ollama_models` when missing. It is idempotent and never
+removes models. Ollama has no authentication: keep it on the trusted LAN.
+
+```bash
+ansible-playbook ansible/playbooks/install-ollama.yml --syntax-check
+ansible-playbook ansible/playbooks/install-ollama.yml --limit ubuntu
+```
