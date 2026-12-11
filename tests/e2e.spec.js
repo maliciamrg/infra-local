@@ -97,6 +97,101 @@ test.describe('Dashboard', () => {
     await page.locator('button:has-text("Refresh")').click();
     await expect(page.locator('.app-card')).toHaveCount(APPS.length);
   });
+
+  test('server statistics show partial results and unavailable metrics', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/server-stats', route => route.fulfill({ json: {
+      collectedAt: '2026-01-01T12:00:00Z',
+      servers: [
+        { name: 'ubuntu', stats: { os: 'Ubuntu 24.04 LTS', kernel: 'Linux 6.8.0', cpuPercent: 12.5, memory: { used: 1073741824, total: 2147483648 }, disk: null, gpus: [] } },
+        { name: 'printer', stats: { os: null, kernel: null, cpuPercent: null, memory: null, disk: null, gpus: [] } },
+        { name: 'nas', error: 'SSH connection failed. Check connectivity.' }
+      ]
+    } }));
+    await openDashboard(page);
+    await page.getByRole('button', { name: 'Get server statistics' }).click();
+    const ubuntu = page.locator('.server-stats-card').filter({ hasText: 'ubuntu' });
+    await expect(ubuntu).toContainText('Ubuntu 24.04 LTS');
+    await expect(ubuntu).toContainText('Linux 6.8.0');
+    await expect(ubuntu).toContainText('12.5%');
+    await expect(ubuntu).toContainText('1.0 GiB / 2.0 GiB (50.0%)');
+    await expect(ubuntu).toContainText('Unavailable');
+    await expect(page.locator('.server-stats-card').filter({ hasText: 'printer' }).locator('dd').first()).toHaveText('Unavailable');
+    await expect(page.locator('.server-stats-card').filter({ hasText: 'nas' })).toContainText('SSH connection failed');
+  });
+
+  test('server statistics show actionable API errors', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/server-stats', route => route.fulfill({ status: 503, json: { error: 'Inventory missing. Configure your servers.' } }));
+    await openDashboard(page);
+    await page.getByRole('button', { name: 'Get server statistics' }).click();
+    await expect(page.getByRole('alert')).toContainText('Inventory missing');
+  });
+
+  test('Ollama card distinguishes defaults from installed models', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/ollama/models', route => route.fulfill({ json: { models: ['qwen3:8b', 'custom:latest'] } }));
+    await openDashboard(page);
+    const models = page.getByRole('region', { name: 'Ollama models' });
+    await expect(models).toContainText('qwen2.5-coder:7b');
+    await expect(models).toContainText('qwen3:8b');
+    await models.getByRole('button', { name: 'List installed models' }).click();
+    await expect(models.locator('li')).toHaveText(['qwen3:8b', 'custom:latest']);
+  });
+
+  test('Ollama model list reports empty and unavailable results', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    let available = true;
+    await page.route('**/api/ollama/models', route => available
+      ? route.fulfill({ json: { models: [] } })
+      : route.fulfill({ status: 503, json: { error: 'Check Ollama and SSH, then try again.' } }));
+    await openDashboard(page);
+    const models = page.getByRole('region', { name: 'Ollama models' });
+    await models.getByRole('button', { name: 'List installed models' }).click();
+    await expect(models).toContainText('No models installed');
+    available = false;
+    await models.getByRole('button', { name: 'List installed models' }).click();
+    await expect(models.getByRole('alert')).toContainText('Check Ollama and SSH');
+    await expect(models).not.toContainText('No models installed');
+  });
+
+  test('Ollama card links to the Windows controller setup and starts a dry run', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
+    await page.route('**/api/setup/steps', route => route.fulfill({ json: {
+      running: null,
+      steps: [{ id: 'opencode-windows', label: 'Install OpenCode on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true }]
+    } }));
+    let requestBody;
+    await page.route('**/api/setup/opencode-windows/run', route => {
+      requestBody = route.request().postDataJSON();
+      return route.fulfill({ json: { started: true } });
+    });
+    await openDashboard(page);
+    await page.getByRole('button', { name: 'Set up OpenCode on the manager PC' }).click();
+    const card = page.locator('.app-card').filter({ hasText: 'Install OpenCode on this Windows PC' });
+    await expect(card).toBeVisible();
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).toContain('Windows PC running the manager');
+      await dialog.accept();
+    });
+    await card.getByRole('button', { name: 'Dry-run' }).click();
+    await expect.poll(() => requestBody).toEqual({ check: true });
+    await expect(page.locator('button.tab.active')).toContainText('Console');
+  });
+
+  test('Windows controller setup explains when it is unavailable', async ({ page }) => {
+    await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'native' } }));
+    await page.route('**/api/setup/steps', route => route.fulfill({ json: {
+      running: null,
+      steps: [{ id: 'opencode-windows', label: 'Install OpenCode on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true, unavailable: 'Requires the manager on Windows with WSL.' }]
+    } }));
+    await page.goto('/');
+    await page.locator('button.tab:has-text("Setup")').click();
+    const card = page.locator('.app-card').filter({ hasText: 'Install OpenCode on this Windows PC' });
+    await expect(card).toContainText('Requires the manager on Windows with WSL');
+    await expect(card.getByRole('button', { name: 'Dry-run' })).toBeDisabled();
+  });
 });
 
 test.describe('Other tabs', () => {

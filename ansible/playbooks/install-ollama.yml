@@ -10,6 +10,8 @@
     # Models are pulled only when missing; keep the list small (disk space).
     ollama_models:
       - llama3.1:8b
+      - qwen2.5-coder:7b
+      - qwen3:8b
 
   tasks:
     - name: Install prerequisites for the Ollama installer

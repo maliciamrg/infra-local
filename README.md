@@ -27,8 +27,10 @@ The combined `site.yml` runs all six playbooks in this order:
 5. Ubuntu application deployment
 6. 3D printer setup
 
-Each playbook targets only its corresponding inventory group. The 3D printer
-has its own inventory entry and does not receive the TrueNAS or Ubuntu plays.
+Each playbook targets only its corresponding inventory group. The example
+uses the same `ubuntu-server` host in `ubuntu` and `3d_printer`, so both sets
+of plays run on that machine. If the printer uses a separate machine, define
+another host under `3d_printer` instead. TrueNAS remains separate.
 
 ## Configure and run
 
@@ -40,7 +42,8 @@ ansible-galaxy collection install -r ansible/requirements.yml
 
 Create the local inventory from the example (do this only if
 `ansible/inventory/hosts.yml` does not already exist), then edit it with the
-correct SSH details for the TrueNAS, Ubuntu, and printer hosts:
+correct SSH details for the TrueNAS and Ubuntu hosts (and the printer host if
+it is separate):
 
 ```bash
 cp ansible/inventory/hosts.example.yml ansible/inventory/hosts.yml
@@ -67,8 +70,9 @@ under `~/`) so Ansible can safely discover `ansible.cfg` automatically.
 The Ubuntu install playbook loads
 `ansible/group_vars/ubuntu-server/vault.yml`; Ansible prompts for its Vault
 password. Keep local inventory and plaintext credentials out of Git. Use
-Ansible Vault for secrets. Update the SSH user and address for all three hosts,
-including `colossus`, before running the combined playbook.
+Ansible Vault for secrets. Update each host's SSH user and address before
+running the combined playbook. When migrating the shared machine from the old
+`colossus` alias, use `--limit ubuntu-server` or `--limit 3d_printer` instead.
 
 ## Operational safety
 

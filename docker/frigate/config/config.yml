@@ -76,7 +76,7 @@ cameras:
       fps: 5
 
 record:
-  enabled: true
+  enabled: false
   retain:
     days: 7
     mode: motion

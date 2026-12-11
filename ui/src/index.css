@@ -104,6 +104,42 @@ html, body {
   margin-bottom: 2rem;
 }
 
+.server-stats {
+  background: white;
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin-bottom: 2rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.server-stats-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.server-stats-heading p, .server-stats-time {
+  color: #666;
+  margin-top: 0.5rem;
+}
+
+.server-stats-error { color: #b91c1c; margin-top: 0.75rem; }
+.server-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.server-stats-card { background: var(--light); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-wrap: anywhere; }
+.server-stats-card dt { font-weight: 600; margin-top: 0.75rem; }
+.server-stats-card dd { margin-top: 0.25rem; }
+
+.ollama-models { margin-top: 1rem; }
+.ollama-models .btn { margin: 0.75rem 0; }
+.ollama-models ul { margin: 0.5rem 0 0 1.25rem; overflow-wrap: anywhere; }
+
 .apps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));

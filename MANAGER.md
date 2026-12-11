@@ -59,6 +59,23 @@ Each application card shows:
 - **Action Buttons**: Start, Restart, Stop
 - **Status Updates**: Real-time refresh of container status
 
+The Ollama card lists the installation defaults separately from the models
+actually installed. Use **List installed models** to query the Ubuntu host over
+SSH; start Ollama and check SSH access if the list cannot be loaded.
+
+The **Get server statistics** button takes a read-only snapshot of every host in
+`ansible/inventory/hosts.yml`: operating system and kernel, CPU usage over one second, RAM usage, root
+filesystem usage, and GPU information when available. It requires Ansible and
+passwordless SSH in the same native or WSL environment used by the prerequisites
+check. The inventory's `ansible_host`, `ansible_user`, `ansible_port`, and
+`ansible_ssh_private_key_file` are supported; other Ansible SSH options are not
+applied. Failed hosts are reported separately. The OS name is read from
+`/etc/os-release` (or `/usr/lib/os-release`), and the kernel from `uname`.
+Statistics rely on Linux `/proc`
+and standard `awk` and `df`; NVIDIA utilization, memory, and temperature require
+`nvidia-smi`, while `lspci` can identify other GPUs without usage metrics. Missing
+metrics are shown as unavailable. Refresh manually for a new snapshot.
+
 ### Tests Tab
 Run automated end-to-end tests:
 

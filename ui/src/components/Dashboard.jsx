@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import ServerStats from './ServerStats';
+import OllamaModels from './OllamaModels';
 
-function Dashboard({ appStatus, onRefresh, loading }) {
+function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
   const [host, setHost] = useState(window.location.hostname);
   const [creds, setCreds] = useState({});
@@ -40,7 +42,7 @@ function Dashboard({ appStatus, onRefresh, loading }) {
       icon: '🤖',
       description: 'Run large language models locally',
       port: '11434',
-      loginNote: 'No login: open API, native service on the server (model: llama3.1:8b). Keep it on the trusted LAN.'
+      loginNote: 'No login: open API, native service on the server. Keep it on the trusted LAN.'
     },
     {
       name: 'paperless',
@@ -85,6 +87,8 @@ function Dashboard({ appStatus, onRefresh, loading }) {
         </button>
       </div>
 
+      <ServerStats />
+
       <div className="apps-grid">
         {apps.map((app) => (
           <div key={app.name} className={`app-card status-${appStatus[app.name] ? 'running' : 'stopped'}`}>
@@ -108,6 +112,14 @@ function Dashboard({ appStatus, onRefresh, loading }) {
             </div>
 
             {app.loginNote && <p className="app-description">🔑 {app.loginNote}</p>}
+            {app.name === 'ollama' && (
+              <>
+                <OllamaModels />
+                <button className="btn btn-secondary" onClick={onGoToSetup}>
+                  💻 Set up OpenCode on the manager PC
+                </button>
+              </>
+            )}
             {app.credentials && (
               <div className="app-credentials">
                 <button className="btn btn-secondary" onClick={() => toggleCredentials(app.name)}>

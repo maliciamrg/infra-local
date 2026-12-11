@@ -7,9 +7,16 @@ function Setup({ socket, onShowConsole }) {
   const [dryRun, setDryRun] = useState(true);
   const [message, setMessage] = useState(null);
   const [preflight, setPreflight] = useState(null);
+  const [preflightError, setPreflightError] = useState(false);
 
   const checkPreflight = () =>
-    axios.get('/api/setup/preflight').then((r) => setPreflight(r.data)).catch(() => setPreflight(null));
+    axios.get('/api/setup/preflight').then((r) => {
+      setPreflight(r.data);
+      setPreflightError(false);
+    }).catch(() => {
+      setPreflight(null);
+      setPreflightError(true);
+    });
 
   const repair = async () => {
     setMessage(null);
@@ -47,7 +54,10 @@ function Setup({ socket, onShowConsole }) {
 
   const run = async (step) => {
     const action = dryRun ? 'dry-run' : 'RUN';
-    if (!window.confirm(`${action}: ${step.label}\nTarget group: ${step.target}\n\nContinue?`)) return;
+    const target = step.windowsController
+      ? 'The Windows PC running the manager (not necessarily this browser). Node.js and OpenCode may be installed.'
+      : `Target group: ${step.target}`;
+    if (!window.confirm(`${action}: ${step.label}\n${target}\n\nContinue?`)) return;
     setMessage(null);
     try {
       await axios.post(`/api/setup/${step.id}/run`, { check: dryRun });
@@ -61,6 +71,13 @@ function Setup({ socket, onShowConsole }) {
 
   return (
     <div className="dashboard">
+      {preflightError && (
+        <div className="dashboard-info" role="alert">
+          <p>❌ Could not check Ansible. Check the manager connection and try again.</p>
+          <button className="btn btn-secondary" onClick={checkPreflight}>🔄 Re-check</button>
+        </div>
+      )}
+      {!preflight && !preflightError && <p className="app-description">⏳ Checking Ansible before enabling setup steps...</p>}
       {preflight && !preflight.ready && (
         <div className="dashboard-info">
           <h3>🔧 Ansible is not installed</h3>
@@ -100,12 +117,13 @@ function Setup({ socket, onShowConsole }) {
                 <h3>{step.label}</h3>
                 <p className="app-description">{step.description}</p>
                 <p className="app-description">Target: <code>{step.target}</code></p>
+                {step.unavailable && <p className="app-description">⚠️ {step.unavailable}</p>}
               </div>
             </div>
             <div className="app-actions">
               <button
                 className="btn btn-start"
-                disabled={!!running || (preflight && !preflight.ready)}
+                disabled={!!running || !preflight?.ready || !!step.unavailable}
                 onClick={() => run(step)}
               >
                 {running === step.id ? '⏳ Running...' : dryRun ? '🧪 Dry-run' : '▶ Run'}
@@ -123,6 +141,7 @@ function Setup({ socket, onShowConsole }) {
           <li>Output streams live in the <strong>Console</strong> tab.</li>
           <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
           <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
+          <li>The optional OpenCode step changes the Windows PC running the manager, not the browser device or Ubuntu server. See <code>ansible/README.md</code> to open the SSH tunnel afterwards.</li>
           <li>Backup and maintenance of TrueNAS are intentionally not available here.</li>
         </ul>
       </div>

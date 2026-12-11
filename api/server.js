@@ -9,6 +9,8 @@ import dotenv from 'dotenv';
 import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
+import { collectServerStats } from './server-stats.js';
+import { parseOllamaModels } from './ollama-models.js';
 
 dotenv.config();
 
@@ -109,6 +111,17 @@ app.get('/api/health', (req, res) => {
 // Host used by the UI to build links reachable from other LAN devices
 app.get('/api/config', (req, res) => {
   res.json({ ubuntu_host: UBUNTU_HOST });
+});
+
+app.get('/api/ollama/models', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { stdout } = await executeSSHCommand('curl --fail --silent --show-error --max-time 8 http://127.0.0.1:11434/api/tags', true, 20000);
+    res.json({ models: parseOllamaModels(stdout) });
+  } catch (error) {
+    console.error('Could not read Ollama models:', error.message);
+    res.status(503).json({ error: 'Could not load Ollama models. Check that Ollama is running and SSH access to the Ubuntu server works, then try again.' });
+  }
 });
 
 // First-login credentials, read on demand from the server (never stored in the repo).
@@ -300,11 +313,13 @@ const SETUP_STEPS = [
   { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
   { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama',
-    description: 'Installs the native Ollama service (port 11434) and pulls the default model.', target: 'ubuntu' },
+    description: 'Installs the native Ollama service (port 11434) and pulls the default models; allow several GB of disk space.', target: 'ubuntu' },
   { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications',
     description: 'Deploys the Frigate Compose project.', target: 'ubuntu' },
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
+  { id: 'opencode-windows', file: 'install-opencode-windows.yml', icon: '💻', label: 'Install OpenCode on this Windows PC',
+    description: 'Optional: installs Node.js and OpenCode on the PC running the manager, not on the Ubuntu server. Configure the SSH tunnel separately.', target: 'localhost', windowsController: true },
   { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
     description: 'Generates a read-only TrueNAS report.', target: 'truenas' }
 ];
@@ -373,14 +388,22 @@ const streamProcess = ({ cmd, args, cwd, label, action, id }) => {
 };
 
 app.get('/api/setup/steps', (req, res) => {
-  res.json({ steps: SETUP_STEPS, running: setupRunning });
+  const windowsController = IS_WINDOWS || !!process.env.WSL_DISTRO_NAME;
+  const steps = SETUP_STEPS.map((step) => step.windowsController && !windowsController
+    ? { ...step, unavailable: 'Requires the manager on Windows with WSL, or inside WSL on the Windows PC.' }
+    : step);
+  res.json({ steps, running: setupRunning });
 });
 
-const run = (cmd, args, timeout = 30000, cwd) =>
+const run = (cmd, args, timeout = 30000, cwd, input) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { timeout, cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) =>
+    const child = execFile(cmd, args, { timeout, cwd, windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) =>
       resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err })
     );
+    if (input !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    }
   });
 
 const tcpCheck = (host, port, timeout = 4000) =>
@@ -394,10 +417,32 @@ const tcpCheck = (host, port, timeout = 4000) =>
   });
 
 // Runs a command in the same environment Ansible uses (native or WSL).
-const inRunner = (runner, cmd, args, timeout) =>
+const inRunner = (runner, cmd, args, timeout, input) =>
   runner.mode === 'wsl'
-    ? run('wsl.exe', ['-d', runner.distro, '--cd', ANSIBLE_DIR, '-e', cmd, ...args], timeout)
-    : run(cmd, args, timeout, ANSIBLE_DIR);
+    ? run('wsl.exe', ['-d', runner.distro, '--cd', ANSIBLE_DIR, '-e', cmd, ...args], timeout, undefined, input)
+    : run(cmd, args, timeout, ANSIBLE_DIR, input);
+
+app.get('/api/server-stats', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const runner = await detectRunner();
+  if (!runner) return res.status(503).json({ error: 'Ansible is unavailable. Install it from Prerequisites, then try again.' });
+  try {
+    await fs.access(path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml'));
+  } catch {
+    return res.status(503).json({ error: 'Inventory missing. Copy ansible/inventory/hosts.example.yml to hosts.yml and configure your servers.' });
+  }
+  const inventory = await inRunner(runner, 'ansible-inventory', ['-i', 'inventory/hosts.yml', '--list'], 30000);
+  if (!inventory.ok) return res.status(503).json({ error: 'Cannot read the inventory. Check its configuration in Prerequisites.' });
+  let hostvars;
+  try {
+    hostvars = JSON.parse(inventory.stdout)._meta.hostvars;
+    if (!hostvars || typeof hostvars !== 'object' || Array.isArray(hostvars)) throw new Error('Missing host variables');
+  } catch {
+    return res.status(503).json({ error: 'Cannot parse the inventory. Check its configuration in Prerequisites.' });
+  }
+  const servers = await collectServerStats(hostvars, (args, input) => inRunner(runner, 'ssh', args, 20000, input));
+  res.json({ servers, collectedAt: new Date().toISOString() });
+});
 
 // Full prerequisite report shown on the start page.
 app.get('/api/prereqs', async (req, res) => {
@@ -447,12 +492,12 @@ app.get('/api/prereqs', async (req, res) => {
   const hostGroup = {};
   for (const [g, def] of Object.entries(groups)) {
     if (g === '_meta' || g === 'all' || g === 'ungrouped') continue;
-    for (const h of def.hosts || []) hostGroup[h] = g;
+    for (const h of def.hosts || []) (hostGroup[h] ||= []).push(g);
   }
 
   await Promise.all(
     Object.entries(hostvars).map(async ([name, vars]) => {
-      const group = `Server: ${name} (${hostGroup[name] || 'ungrouped'})`;
+      const group = `Server: ${name} (${hostGroup[name]?.join(', ') || 'ungrouped'})`;
       const host = vars.ansible_host || name;
       const port = vars.ansible_port || 22;
       const user = vars.ansible_user || 'root';
@@ -549,21 +594,30 @@ app.post('/api/setup/:id/run', async (req, res) => {
     return res.status(412).json({ error: 'Ansible is not installed', code: 'ANSIBLE_MISSING' });
   }
 
-  const inventory = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
-  try {
-    await fs.access(inventory);
-  } catch {
-    return res.status(412).json({
-      error: 'Missing ansible/inventory/hosts.yml. Copy inventory/hosts.example.yml to hosts.yml and set your host IPs.'
-    });
+  if (step.windowsController) {
+    if ((!IS_WINDOWS && !process.env.WSL_DISTRO_NAME) || (IS_WINDOWS && runner.mode !== 'wsl') ||
+        !(await inRunner(runner, 'which', ['powershell.exe'], 10000)).ok ||
+        !(await inRunner(runner, 'which', ['wslpath'], 10000)).ok) {
+      return res.status(412).json({ error: 'Windows OpenCode setup requires Ansible in WSL with Windows interoperability enabled.' });
+    }
+  } else {
+    const inventory = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
+    try {
+      await fs.access(inventory);
+    } catch {
+      return res.status(412).json({
+        error: 'Missing ansible/inventory/hosts.yml. Copy inventory/hosts.example.yml to hosts.yml and set your host IPs.'
+      });
+    }
   }
 
-  const args = [`playbooks/${step.file}`, '-i', 'inventory/hosts.yml'];
+  const args = [`playbooks/${step.file}`, '-i', step.windowsController ? 'localhost,' : 'inventory/hosts.yml'];
   if (req.body?.check) args.push('--check', '--diff');
   if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {
     args.push('--vault-password-file', process.env.ANSIBLE_VAULT_PASSWORD_FILE);
   }
 
+  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
   const { cmd, args: fullArgs } = buildCommand(runner, args);
   streamProcess({
     cmd, args: fullArgs, cwd: ANSIBLE_DIR,

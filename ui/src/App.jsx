@@ -79,7 +79,7 @@ function App() {
         )}
         {activeTab === 'setup' && <Setup socket={socket} onShowConsole={() => setActiveTab('console')} />}
         {activeTab === 'dashboard' && (
-          <Dashboard appStatus={appStatus} onRefresh={fetchStatus} loading={loading} />
+          <Dashboard appStatus={appStatus} onRefresh={fetchStatus} loading={loading} onGoToSetup={() => setActiveTab('setup')} />
         )}
         {activeTab === 'tests' && <TestRunner socket={socket} />}
         {/* Keep the console mounted so streamed output is not lost when switching tabs */}
