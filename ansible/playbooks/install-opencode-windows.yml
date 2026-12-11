@@ -1,0 +1,73 @@
+---
+# Optional: run from WSL on the Windows machine to configure, not on a server.
+- name: Install OpenCode on the Windows Ansible controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    opencode_script: "{{ playbook_dir }}/../scripts/install-opencode-windows.ps1"
+
+  tasks:
+    - name: Find the Windows PowerShell executable in WSL
+      ansible.builtin.command:
+        argv: [which, powershell.exe]
+      register: windows_powershell
+      changed_when: false
+      check_mode: false
+
+    - name: Convert the script path for Windows
+      ansible.builtin.command:
+        argv: [wslpath, -w, "{{ opencode_script }}"]
+      register: windows_script
+      changed_when: false
+      check_mode: false
+
+    - name: Inspect Windows installation and configuration
+      ansible.builtin.command:
+        argv:
+          - "{{ windows_powershell.stdout }}"
+          - -NoProfile
+          - -NonInteractive
+          - -ExecutionPolicy
+          - Bypass
+          - -File
+          - "{{ windows_script.stdout }}"
+          - -Action
+          - status
+      register: opencode_status
+      changed_when: false
+      check_mode: false
+
+    - name: Record Windows installation status
+      ansible.builtin.set_fact:
+        opencode_windows: "{{ opencode_status.stdout | from_json }}"
+
+    - name: Install Node.js LTS with Windows Package Manager
+      ansible.builtin.command:
+        argv: ["{{ windows_powershell.stdout }}", -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ windows_script.stdout }}", -Action, install-node]
+      when:
+        - not opencode_windows.node
+        - not ansible_check_mode
+      changed_when: true
+
+    - name: Install OpenCode with npm on Windows
+      ansible.builtin.command:
+        argv: ["{{ windows_powershell.stdout }}", -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ windows_script.stdout }}", -Action, install-opencode]
+      when:
+        - not opencode_windows.opencode
+        - not ansible_check_mode
+      changed_when: true
+
+    - name: Create the Ollama provider configuration if absent
+      ansible.builtin.command:
+        argv: ["{{ windows_powershell.stdout }}", -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ windows_script.stdout }}", -Action, configure]
+      when:
+        - not opencode_windows.configured
+        - not ansible_check_mode
+      changed_when: true
+
+    - name: Explain actions not executed in check mode
+      ansible.builtin.debug:
+        msg: "Check mode made no changes. Node installed: {{ opencode_windows.node }}; OpenCode installed: {{ opencode_windows.opencode }}; Ollama configured: {{ opencode_windows.configured }}."
+      when: ansible_check_mode
