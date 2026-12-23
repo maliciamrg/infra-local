@@ -7,6 +7,8 @@
 
   vars:
     ollama_host: "0.0.0.0:11434"
+    # Larger context uses more VRAM; monitor the 8 GB GPU before raising it.
+    ollama_context_length: 16384
     # Models are pulled only when missing; keep the list small (disk space).
     ollama_models:
       - llama3.1:8b
@@ -61,7 +63,7 @@
         content: |
           [Service]
           Environment="OLLAMA_HOST={{ ollama_host }}"
-        owner: root
+                    Environment="OLLAMA_CONTEXT_LENGTH={{ ollama_context_length }}"        owner: root
         group: root
         mode: "0644"
       notify: Restart Ollama

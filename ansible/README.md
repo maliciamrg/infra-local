@@ -109,7 +109,7 @@ the following entry to its `models` list instead, preserving the rest. Set
   roles: [chat, edit, apply]
   capabilities: [tool_use]
   defaultCompletionOptions:
-    contextLength: 8192
+    contextLength: 16384
     temperature: 0.2
 ```
 
@@ -124,8 +124,9 @@ Invoke-RestMethod -Uri "http://ubuntu.example:11434/api/generate" -Method Post -
 
 Reload Continue's configuration, select the model and try Agent mode. The
 `tool_use` setting tells Continue to use tools; it does not guarantee that a
-different model supports them. The 8192-token context may require additional
-server resources. No SSH tunnel is used for inference.
+different model supports them. The 16384-token context is matched on the server by
+`OLLAMA_CONTEXT_LENGTH` (`ollama_context_length` in `install-ollama.yml`) and
+uses more VRAM; monitor the GPU before raising it further. No SSH tunnel is used for inference.
 
 ## OpenCode on the Windows controller
 
