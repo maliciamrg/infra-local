@@ -1,0 +1,85 @@
+---
+# Run locally from WSL on the Windows computer running Continue.
+- name: Configure Continue on the Windows controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    continue_ollama_host: "{{ lookup('env', 'UBUNTU_HOST') }}"
+    continue_ollama_model: "qwen3:8b"
+    # Override only for testing or when the Windows profile cannot be resolved.
+    continue_windows_home: ""
+
+  tasks:
+    - name: Validate the Ubuntu server address and model
+      ansible.builtin.assert:
+        that:
+          - continue_ollama_host | length > 0
+          - continue_ollama_host is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')
+          - continue_ollama_host | lower not in ['localhost', '127.0.0.1', '0.0.0.0']
+          - continue_ollama_model is match('^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$')
+        fail_msg: Set continue_ollama_host to the Ubuntu server's LAN address or DNS name and specify a valid model name.
+
+    - name: Find the Windows profile for the current WSL user
+      ansible.builtin.command:
+        argv:
+          - powershell.exe
+          - -NoProfile
+          - -NonInteractive
+          - -Command
+          - "[Environment]::GetFolderPath('UserProfile')"
+      register: continue_profile_windows
+      changed_when: false
+      check_mode: false
+      when: continue_windows_home | length == 0
+
+    - name: Convert the Windows profile to a WSL path
+      ansible.builtin.command:
+        argv: [wslpath, -u, "{{ continue_profile_windows.stdout | trim }}"]
+      register: continue_profile_wsl
+      changed_when: false
+      check_mode: false
+      when: continue_windows_home | length == 0
+
+    - name: Select the Continue configuration path
+      ansible.builtin.set_fact:
+        continue_config_dir: "{{ (continue_windows_home if continue_windows_home | length > 0 else continue_profile_wsl.stdout | trim) }}/.continue"
+
+    - name: Check for an existing Continue directory
+      ansible.builtin.stat:
+        path: "{{ continue_config_dir }}"
+      register: continue_dir
+
+    - name: Check for an existing Continue configuration
+      ansible.builtin.stat:
+        path: "{{ continue_config_dir }}/config.yaml"
+      register: continue_config
+
+    - name: Read the existing Continue configuration
+      ansible.builtin.slurp:
+        src: "{{ continue_config_dir }}/config.yaml"
+      register: continue_existing_config
+      when: continue_config.stat.exists
+      no_log: true
+
+    - name: Refuse to overwrite a different Continue configuration
+      ansible.builtin.assert:
+        that:
+          - not continue_config.stat.exists or (continue_existing_config.content | b64decode) == lookup('ansible.builtin.template', '../templates/continue-config.yaml.j2')
+        fail_msg: Continue config.yaml already exists and differs. It was not changed; add the model manually as described in ansible/README.md.
+        quiet: true
+
+    - name: Create the Continue configuration directory
+      ansible.builtin.file:
+        path: "{{ continue_config_dir }}"
+        state: directory
+        mode: "0700"
+      when: not continue_dir.stat.exists
+
+    - name: Create the Continue configuration without overwriting an existing file
+      ansible.builtin.template:
+        src: ../templates/continue-config.yaml.j2
+        dest: "{{ continue_config_dir }}/config.yaml"
+        force: false
+        mode: "0600"

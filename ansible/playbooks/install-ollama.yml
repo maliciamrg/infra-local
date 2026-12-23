@@ -73,6 +73,9 @@
         state: started
         daemon_reload: true
 
+    - name: Apply the listener configuration before checking the API
+      ansible.builtin.meta: flush_handlers
+
     - name: Wait for the Ollama API
       ansible.builtin.uri:
         url: http://127.0.0.1:11434/api/tags

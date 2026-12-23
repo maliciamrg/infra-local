@@ -1,0 +1,17 @@
+name: Ubuntu Ollama Coding Agent
+version: 1.0.0
+schema: v1
+models:
+  - name: {{ (continue_ollama_model ~ ' - Remote Ubuntu') | to_json }}
+    provider: ollama
+    model: {{ continue_ollama_model | to_json }}
+    apiBase: {{ ('http://' ~ continue_ollama_host ~ ':11434') | to_json }}
+    roles:
+      - chat
+      - edit
+      - apply
+    capabilities:
+      - tool_use
+    defaultCompletionOptions:
+      contextLength: 8192
+      temperature: 0.2

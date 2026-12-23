@@ -45,6 +45,24 @@ test.describe('API', () => {
     const res = await axios.post(`${BASE_URL}/api/app/unknown/start`, {}, { validateStatus: () => true });
     expect(res.status).toBe(404);
   });
+
+  test('Continue is registered as a Windows controller setup step', async () => {
+    const { data } = await axios.get(`${BASE_URL}/api/setup/steps`);
+    const step = data.steps.find(item => item.id === 'continue-windows');
+    expect(step).toMatchObject({ file: 'configure-continue-windows.yml', target: 'localhost', windowsController: true });
+  });
+
+  test('Continue connection endpoint returns a bounded status', async () => {
+    const { data, headers } = await axios.get(`${BASE_URL}/api/ollama/continue-check`);
+    expect(headers['cache-control']).toContain('no-store');
+    expect(typeof data.ok).toBe('boolean');
+    if (data.ok) {
+      expect(typeof data.modelPresent).toBe('boolean');
+      expect(typeof data.modelCount).toBe('number');
+    } else {
+      expect(['refused', 'timeout', 'connection', 'response']).toContain(data.reason);
+    }
+  });
 });
 
 test.describe('Dashboard', () => {
@@ -204,6 +222,58 @@ test.describe('Dashboard', () => {
     await card.getByRole('button', { name: 'Dry-run' }).click();
     await expect.poll(() => requestBody).toEqual({ check: true });
     await expect(page.locator('button.tab.active')).toContainText('Console');
+  });
+
+  test('Continue setup is confirmed and defaults to dry run', async ({ page }) => {
+      await page.route('**/api/status', route => route.fulfill({ json: {} }));
+      await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
+      await page.route('**/api/setup/steps', route => route.fulfill({ json: {
+        running: null,
+        steps: [{ id: 'continue-windows', label: 'Configure Continue on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true }]
+      } }));
+      let requestBody;
+      await page.route('**/api/setup/continue-windows/run', route => {
+        requestBody = route.request().postDataJSON();
+        return route.fulfill({ json: { started: true } });
+      });
+      await openDashboard(page);
+      await page.getByRole('button', { name: 'Set up Continue on the manager PC' }).click();
+      const card = page.locator('.app-card').filter({ hasText: 'Configure Continue on this Windows PC' });
+      await expect(card).toBeVisible();
+      page.once('dialog', async dialog => {
+        expect(dialog.message()).toContain('Windows PC running the manager');
+        expect(dialog.message()).toContain('install the IntelliJ plugin separately');
+        await dialog.accept();
+      });
+      await card.getByRole('button', { name: 'Dry-run' }).click();
+      await expect.poll(() => requestBody).toEqual({ check: true });
+      await expect(page.locator('button.tab.active')).toContainText('Console');
+    });
+
+  test('Continue connection test handles missing model, success and manager failure on both tabs', async ({ page }) => {
+      await page.route('**/api/status', route => route.fulfill({ json: {} }));
+      let response = { ok: true, modelCount: 1, modelPresent: false };
+      await page.route('**/api/ollama/continue-check', route => response
+        ? route.fulfill({ json: response })
+        : route.abort());
+      await page.route('**/api/test/results', route => route.fulfill({ status: 404, json: {} }));
+      await page.route('**/api/test/status', route => route.fulfill({ json: { running: false } }));
+      await openDashboard(page);
+      let check = page.getByRole('region', { name: 'Continue connection test' });
+      await check.getByRole('button', { name: 'Test Continue connection' }).click();
+      await expect(check.getByRole('alert')).toContainText('qwen3:8b is not installed');
+      response = { ok: true, modelCount: 1, modelPresent: true };
+      await check.getByRole('button', { name: 'Test Continue connection' }).click();
+      await expect(check.getByRole('status')).toContainText('qwen3:8b is installed');
+      await page.locator('button.tab:has-text("Tests")').click();
+      check = page.getByRole('region', { name: 'Continue connection test' });
+      await expect(check).toContainText('does not inspect Continue');
+      response = null;
+      await check.getByRole('button', { name: 'Test Continue connection' }).click();
+      await expect(check.getByRole('alert')).toContainText('Could not contact the manager');
+      response = { ok: false, reason: 'refused' };
+      await check.getByRole('button', { name: 'Test Continue connection' }).click();
+      await expect(check.getByRole('alert')).toContainText('Check UBUNTU_HOST');
   });
 
   test('Windows controller setup explains when it is unavailable', async ({ page }) => {

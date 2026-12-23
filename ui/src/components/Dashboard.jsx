@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import ServerStats from './ServerStats';
 import OllamaModels from './OllamaModels';
+import ContinueCheck from './ContinueCheck';
 
 function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
@@ -117,6 +118,10 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
                 <OllamaModels />
                 <button className="btn btn-secondary" onClick={onGoToSetup}>
                   💻 Set up OpenCode on the manager PC
+                </button>
+                <ContinueCheck />
+                <button className="btn btn-secondary" onClick={onGoToSetup}>
+                  💻 Set up Continue on the manager PC
                 </button>
               </>
             )}

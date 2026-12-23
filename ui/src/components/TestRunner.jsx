@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import ContinueCheck from './ContinueCheck';
 
 function TestRunner({ socket }) {
   const [running, setRunning] = useState(false);
@@ -118,6 +119,10 @@ function TestRunner({ socket }) {
 
   return (
     <div className="test-runner">
+      <div className="dashboard-info">
+        <h3>Continue and Ollama</h3>
+        <ContinueCheck />
+      </div>
       <div className="test-controls">
         <button
           className="btn btn-primary"

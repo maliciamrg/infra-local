@@ -131,6 +131,11 @@ app.get('/api/ollama/local-check', async (req, res) => {
   res.json(await checkLocalOllama({ host: UBUNTU_HOST }));
 });
 
+app.get('/api/ollama/continue-check', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await checkLocalOllama({ host: UBUNTU_HOST, targetModel: 'qwen3:8b' }));
+});
+
 // First-login credentials, read on demand from the server (never stored in the repo).
 // Frigate: generated password in container logs. Paperless: admin entry in /srv/paperless/.env.
 // Changed passwords are not tracked.
@@ -327,6 +332,8 @@ const SETUP_STEPS = [
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'opencode-windows', file: 'install-opencode-windows.yml', icon: '💻', label: 'Install OpenCode on this Windows PC',
     description: 'Optional: installs OpenCode on the manager PC and connects it directly to Ollama on the trusted LAN.', target: 'localhost', windowsController: true },
+  { id: 'continue-windows', file: 'configure-continue-windows.yml', icon: '💻', label: 'Configure Continue on this Windows PC',
+    description: 'Creates a Continue configuration for the manager PC using qwen3:8b on the Ubuntu Ollama API; does not install the IntelliJ plugin or overwrite an existing configuration.', target: 'localhost', windowsController: true },
   { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
     description: 'Generates a read-only TrueNAS report.', target: 'truenas' }
 ];
@@ -605,7 +612,7 @@ app.post('/api/setup/:id/run', async (req, res) => {
     if ((!IS_WINDOWS && !process.env.WSL_DISTRO_NAME) || (IS_WINDOWS && runner.mode !== 'wsl') ||
         !(await inRunner(runner, 'which', ['powershell.exe'], 10000)).ok ||
         !(await inRunner(runner, 'which', ['wslpath'], 10000)).ok) {
-      return res.status(412).json({ error: 'Windows OpenCode setup requires Ansible in WSL with Windows interoperability enabled.' });
+      return res.status(412).json({ error: 'Windows controller setup requires Ansible in WSL with Windows interoperability enabled.' });
     }
   } else {
     const inventory = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
@@ -620,10 +627,11 @@ app.post('/api/setup/:id/run', async (req, res) => {
 
   const args = [`playbooks/${step.file}`, '-i', step.windowsController ? 'localhost,' : 'inventory/hosts.yml'];
   if (step.windowsController) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1'].includes(UBUNTU_HOST.toLowerCase())) {
-      return res.status(412).json({ error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring OpenCode.' });
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1', '0.0.0.0'].includes(UBUNTU_HOST.toLowerCase())) {
+      return res.status(412).json({ error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring a Windows client.' });
     }
-    args.push('-e', `opencode_ollama_host=${UBUNTU_HOST}`);
+    const hostVar = step.id === 'continue-windows' ? 'continue_ollama_host' : 'opencode_ollama_host';
+    args.push('-e', `${hostVar}=${UBUNTU_HOST}`);
   }
   if (req.body?.check) args.push('--check', '--diff');
   if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {

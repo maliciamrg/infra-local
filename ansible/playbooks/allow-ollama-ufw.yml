@@ -1,0 +1,38 @@
+---
+# Opt-in only: review the existing firewall policy before running this play.
+- name: Allow a trusted network to reach Ollama
+  hosts: ubuntu
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Require an explicitly configured IPv4 network
+      ansible.builtin.assert:
+        that:
+          - ollama_trusted_cidr is defined
+          - ollama_trusted_cidr | default('') is match('^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$')
+          - ollama_trusted_cidr | default('') != '0.0.0.0/0'
+        fail_msg: Set ollama_trusted_cidr to your trusted IPv4 network in CIDR notation, not 0.0.0.0/0.
+
+    - name: Check whether UFW is active
+      ansible.builtin.command:
+        argv: [ufw, status]
+      environment:
+        LC_ALL: C
+      register: ollama_ufw_status
+      changed_when: false
+      check_mode: false
+
+    - name: Require an active UFW firewall
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' in ollama_ufw_status.stdout"
+        fail_msg: UFW is not active. Review and configure your firewall separately; this playbook will not enable it.
+
+    - name: Allow trusted IPv4 clients to connect to Ollama
+      community.general.ufw:
+        rule: allow
+        direction: in
+        proto: tcp
+        src: "{{ ollama_trusted_cidr }}"
+        port: "11434"

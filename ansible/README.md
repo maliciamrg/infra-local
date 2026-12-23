@@ -55,6 +55,78 @@ ansible-playbook ansible/playbooks/install-ollama.yml --syntax-check
 ansible-playbook ansible/playbooks/install-ollama.yml --limit ubuntu
 ```
 
+### Continue on Windows using the Ubuntu Ollama API
+
+The existing Ollama playbook configures `OLLAMA_HOST=0.0.0.0:11434`, so it
+listens on all interfaces, not just the LAN. The API has **no authentication
+or encryption**: do not forward this port on your router or expose it to the
+Internet. Review the Ubuntu firewall, including IPv6 and existing broader
+allow rules, and restrict access to trusted clients before exposing Ollama.
+An allow rule alone does not remove or override existing broad access.
+
+An optional playbook adds an IPv4 UFW allow rule for a specified trusted
+network. It requires UFW to be installed and already active; it does not
+enable UFW, remove rules, configure IPv6, or guarantee that other rules do not
+allow access. Review `sudo ufw status numbered` and your network firewall
+before and after running it. Replace the example CIDR with your actual network:
+
+```bash
+ansible-playbook ansible/playbooks/allow-ollama-ufw.yml --limit ubuntu \
+  -e ollama_trusted_cidr=192.168.1.0/24 --check
+ansible-playbook ansible/playbooks/allow-ollama-ufw.yml --limit ubuntu \
+  -e ollama_trusted_cidr=192.168.1.0/24
+```
+
+Install the Continue plugin in IntelliJ separately. From WSL on the Windows
+computer running IntelliJ, replace the example hostname with the Ubuntu
+server's LAN address or DNS name and run:
+
+Alternatively, open **Setup** in Home Lab Manager and use **Configure Continue
+on this Windows PC**. Start with dry-run enabled, then disable it and confirm
+to apply. This configures the Windows account running the manager, which may
+differ from the browser or IntelliJ computer. The manager uses `UBUNTU_HOST`
+and the default model `qwen3:8b`. The Ollama dashboard and Tests tab provide a
+read-only connection check from the manager computer; this does not verify
+Continue's configuration, generation, Agent mode, or access from another PC.
+
+```bash
+ansible-playbook ansible/playbooks/configure-continue-windows.yml \
+  -e continue_ollama_host=ubuntu.example --check
+ansible-playbook ansible/playbooks/configure-continue-windows.yml \
+  -e continue_ollama_host=ubuntu.example
+```
+
+The local playbook creates `%USERPROFILE%\.continue\config.yaml` if absent;
+it never overwrites a different existing file. If you already have one, add
+the following entry to its `models` list instead, preserving the rest. Set
+`continue_ollama_model` to an installed model when using another model.
+
+```yaml
+- name: Qwen3 8B - Remote Ubuntu
+  provider: ollama
+  model: qwen3:8b
+  apiBase: http://ubuntu.example:11434
+  roles: [chat, edit, apply]
+  capabilities: [tool_use]
+  defaultCompletionOptions:
+    contextLength: 8192
+    temperature: 0.2
+```
+
+From Windows, verify direct HTTP connectivity and generation, substituting
+your server and an installed model:
+
+```powershell
+curl.exe http://ubuntu.example:11434/api/tags
+$body = @{ model = "qwen3:8b"; prompt = "Write a Python hello world"; stream = $false } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://ubuntu.example:11434/api/generate" -Method Post -ContentType "application/json" -Body $body
+```
+
+Reload Continue's configuration, select the model and try Agent mode. The
+`tool_use` setting tells Continue to use tools; it does not guarantee that a
+different model supports them. The 8192-token context may require additional
+server resources. No SSH tunnel is used for inference.
+
 ## OpenCode on the Windows controller
 
 The optional `playbooks/install-opencode-windows.yml` runs locally from WSL,
@@ -117,3 +189,20 @@ and unauthenticated**. Keep it on a trusted LAN, restrict port 11434 to trusted
 devices with a firewall, and never expose it to the Internet.
 Model context and tool support depend on the model and Ollama configuration;
 see the Ollama guide above for OpenCode's context requirements.
+
+## Operating Ansible (Linux / WSL)
+
+Ansible runs from WSL Ubuntu (ansible-core 2.20, collections `ansible.posix`,
+`community.docker`, `community.general`). From the repository root:
+
+```bash
+export ANSIBLE_CONFIG="$PWD/ansible.cfg"   # required on /mnt/c: otherwise ansible.cfg is ignored (world-writable dir)
+ansible-galaxy collection install -r ansible/requirements.yml
+bash ansible/scripts/validate.sh            # inventory, ping, collections, syntax checks (read-only)
+```
+
+Playbooks that read `group_vars/ubuntu-server/vault.yml` need
+`--ask-vault-pass` or `ANSIBLE_VAULT_PASSWORD_FILE`. Real inventory
+(`inventory/hosts.yml`) and `local-secrets.yml` are git-ignored. The group name
+`3d_printer` triggers a harmless "invalid characters" warning; it is kept for
+compatibility with existing playbooks.

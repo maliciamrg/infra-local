@@ -23,6 +23,19 @@ test('validates the Ollama response, including an empty model list', async () =>
   });
 });
 
+test('reports whether the requested Continue model is installed', async () => {
+  await withServer((req, res) => {
+    res.end('{"models":[{"name":"qwen3:8b"},{"name":"other:latest"}]}');
+  }, async (port) => {
+    assert.deepEqual(await checkLocalOllama({ host: '127.0.0.1', port, targetModel: 'qwen3:8b' }), {
+      ok: true, modelCount: 2, modelPresent: true
+    });
+    assert.deepEqual(await checkLocalOllama({ host: '127.0.0.1', port, targetModel: 'missing:latest' }), {
+      ok: true, modelCount: 2, modelPresent: false
+    });
+  });
+});
+
 test('rejects invalid HTTP and non-Ollama responses', async () => {
   for (const [status, body] of [[500, '{}'], [200, '{}'], [200, 'not json']]) {
     await withServer((req, res) => { res.writeHead(status); res.end(body); }, async (port) => {

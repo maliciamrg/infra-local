@@ -63,6 +63,16 @@ The Ollama card lists the installation defaults separately from the models
 actually installed. Use **List installed models** to query the Ubuntu host over
 SSH; start Ollama and check SSH access if the list cannot be loaded.
 
+For Continue on Windows, use **Setup → Configure Continue on this Windows PC**
+with dry-run first. It writes a new configuration for the Windows user running
+the manager, not necessarily the browser user, and does not overwrite a
+different existing configuration. Install Continue in IntelliJ separately.
+The Ollama card and Tests tab can check whether the manager can reach Ollama
+and whether `qwen3:8b` is installed; they do not verify Continue itself, model
+generation, or another computer's connectivity. See `ansible/README.md` for
+manual configuration and firewall guidance. Ollama HTTP is unauthenticated
+and unencrypted; restrict it to a trusted LAN.
+
 The **Get server statistics** button takes a read-only snapshot of every host in
 `ansible/inventory/hosts.yml`: operating system and kernel, CPU usage over one second, RAM usage, root
 filesystem usage, and GPU information when available. It requires Ansible and

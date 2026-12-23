@@ -1,7 +1,7 @@
 import http from 'http';
 import { parseOllamaModels } from './ollama-models.js';
 
-export function checkLocalOllama({ host, port = 11434, timeoutMs = 5000 } = {}) {
+export function checkLocalOllama({ host, port = 11434, timeoutMs = 5000, targetModel } = {}) {
   return new Promise((resolve) => {
     let finished = false;
     const finish = (result) => {
@@ -28,7 +28,9 @@ export function checkLocalOllama({ host, port = 11434, timeoutMs = 5000 } = {}) 
       response.on('end', () => {
         try {
           const models = parseOllamaModels(output);
-          finish({ ok: true, modelCount: models.length });
+          const result = { ok: true, modelCount: models.length };
+          if (targetModel) result.modelPresent = models.includes(targetModel);
+          finish(result);
         } catch {
           finish({ ok: false, reason: 'response' });
         }
