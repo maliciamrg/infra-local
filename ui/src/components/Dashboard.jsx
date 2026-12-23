@@ -116,9 +116,6 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
             {app.name === 'ollama' && (
               <>
                 <OllamaModels />
-                <button className="btn btn-secondary" onClick={onGoToSetup}>
-                  💻 Set up OpenCode on the manager PC
-                </button>
                 <ContinueCheck />
                 <button className="btn btn-secondary" onClick={onGoToSetup}>
                   💻 Set up Continue on the manager PC

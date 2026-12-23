@@ -180,13 +180,13 @@ test.describe('Dashboard', () => {
     await openDashboard(page);
     const models = page.getByRole('region', { name: 'Ollama models' });
     await expect(models).toContainText('directly from the manager computer');
-    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await models.getByRole('button', { name: 'Check Ollama connection' }).click();
     await expect(models.getByRole('alert')).toContainText('refused the connection');
     await expect(models.getByRole('alert')).toContainText('UBUNTU_HOST');
     response = { ok: true, modelCount: 2 };
-    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await models.getByRole('button', { name: 'Check Ollama connection' }).click();
     await expect(models.getByRole('status')).toContainText('2 installed models');
-    await expect(models.getByRole('status')).toContainText("does not verify OpenCode");
+    await expect(models.getByRole('status')).toContainText("does not verify Continue");
     await expect(models.getByRole('alert')).toHaveCount(0);
   });
 
@@ -195,7 +195,7 @@ test.describe('Dashboard', () => {
     await page.route('**/api/ollama/local-check', route => route.abort());
     await openDashboard(page);
     const models = page.getByRole('region', { name: 'Ollama models' });
-    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await models.getByRole('button', { name: 'Check Ollama connection' }).click();
     await expect(models.getByRole('alert')).toContainText('Could not contact the manager');
   });
 
@@ -204,16 +204,16 @@ test.describe('Dashboard', () => {
     await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
     await page.route('**/api/setup/steps', route => route.fulfill({ json: {
       running: null,
-      steps: [{ id: 'opencode-windows', label: 'Install OpenCode on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true }]
+      steps: [{ id: 'continue-windows', label: 'Configure Continue on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true }]
     } }));
     let requestBody;
-    await page.route('**/api/setup/opencode-windows/run', route => {
+    await page.route('**/api/setup/continue-windows/run', route => {
       requestBody = route.request().postDataJSON();
       return route.fulfill({ json: { started: true } });
     });
     await openDashboard(page);
-    await page.getByRole('button', { name: 'Set up OpenCode on the manager PC' }).click();
-    const card = page.locator('.app-card').filter({ hasText: 'Install OpenCode on this Windows PC' });
+    await page.getByRole('button', { name: 'Set up Continue on the manager PC' }).click();
+    const card = page.locator('.app-card').filter({ hasText: 'Configure Continue on this Windows PC' });
     await expect(card).toBeVisible();
     page.once('dialog', async dialog => {
       expect(dialog.message()).toContain('Windows PC running the manager');
@@ -280,11 +280,11 @@ test.describe('Dashboard', () => {
     await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'native' } }));
     await page.route('**/api/setup/steps', route => route.fulfill({ json: {
       running: null,
-      steps: [{ id: 'opencode-windows', label: 'Install OpenCode on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true, unavailable: 'Requires the manager on Windows with WSL.' }]
+      steps: [{ id: 'continue-windows', label: 'Configure Continue on this Windows PC', icon: '💻', description: 'Optional local setup', target: 'localhost', windowsController: true, unavailable: 'Requires the manager on Windows with WSL.' }]
     } }));
     await page.goto('/');
     await page.locator('button.tab:has-text("Setup")').click();
-    const card = page.locator('.app-card').filter({ hasText: 'Install OpenCode on this Windows PC' });
+    const card = page.locator('.app-card').filter({ hasText: 'Configure Continue on this Windows PC' });
     await expect(card).toContainText('Requires the manager on Windows with WSL');
     await expect(card.getByRole('button', { name: 'Dry-run' })).toBeDisabled();
   });

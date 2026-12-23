@@ -55,11 +55,11 @@ function OllamaModels() {
       )}
       <div>
         <button className="btn btn-secondary" onClick={checkLocal} disabled={checkingLocal}>
-          {checkingLocal ? '⏳ Checking local connection...' : '🔌 Check OpenCode connection'}
+          {checkingLocal ? '⏳ Checking local connection...' : '🔌 Check Ollama connection'}
         </button>
-        <p className="app-description">Checks the Ubuntu server's Ollama API directly from the manager computer, not necessarily from the computer running OpenCode.</p>
+        <p className="app-description">Checks the Ubuntu server's Ollama API directly from the manager computer, not necessarily from the computer running your editor.</p>
         {localCheck?.ok && (
-          <p role="status">✅ The Ubuntu Ollama API responded ({localCheck.modelCount} installed models). This does not verify OpenCode's configuration or connectivity from another computer.</p>
+          <p role="status">✅ The Ubuntu Ollama API responded ({localCheck.modelCount} installed models). This does not verify Continue's configuration or connectivity from another computer.</p>
         )}
         {localCheck && !localCheck.ok && (
           <div className="server-stats-error" role="alert">
@@ -68,7 +68,7 @@ function OllamaModels() {
             ) : (
               <>
                 <p>❌ {localCheck.reason === 'refused' ? 'The Ubuntu server refused the connection on port 11434.' : localCheck.reason === 'response' ? 'The Ubuntu endpoint did not return a valid Ollama response.' : 'The Ubuntu Ollama API could not be reached.'}</p>
-                <p>Check UBUNTU_HOST, that Ollama is running and listening on the trusted LAN, and the firewall. If OpenCode runs on another device, test the connection there too. See <code>ansible/README.md</code>.</p>
+                <p>Check UBUNTU_HOST, that Ollama is running and listening on the trusted LAN, and the firewall. If your editor runs on another device, test the connection there too. See <code>ansible/README.md</code>.</p>
               </>
             )}
           </div>

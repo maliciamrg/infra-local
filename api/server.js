@@ -330,8 +330,6 @@ const SETUP_STEPS = [
     description: 'Deploys the Frigate Compose project.', target: 'ubuntu' },
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
-  { id: 'opencode-windows', file: 'install-opencode-windows.yml', icon: '💻', label: 'Install OpenCode on this Windows PC',
-    description: 'Optional: installs OpenCode on the manager PC and connects it directly to Ollama on the trusted LAN.', target: 'localhost', windowsController: true },
   { id: 'continue-windows', file: 'configure-continue-windows.yml', icon: '💻', label: 'Configure Continue on this Windows PC',
     description: 'Creates a Continue configuration for the manager PC using qwen3:8b on the Ubuntu Ollama API; does not install the IntelliJ plugin or overwrite an existing configuration.', target: 'localhost', windowsController: true },
   { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
@@ -630,8 +628,7 @@ app.post('/api/setup/:id/run', async (req, res) => {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1', '0.0.0.0'].includes(UBUNTU_HOST.toLowerCase())) {
       return res.status(412).json({ error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring a Windows client.' });
     }
-    const hostVar = step.id === 'continue-windows' ? 'continue_ollama_host' : 'opencode_ollama_host';
-    args.push('-e', `${hostVar}=${UBUNTU_HOST}`);
+    args.push('-e', `continue_ollama_host=${UBUNTU_HOST}`);
   }
   if (req.body?.check) args.push('--check', '--diff');
   if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {

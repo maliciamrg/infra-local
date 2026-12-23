@@ -57,7 +57,7 @@ function Setup({ socket, onShowConsole }) {
     const target = step.windowsController
       ? step.id === 'continue-windows'
         ? 'The Windows PC running the manager (not necessarily this browser). Creates a Continue configuration if none exists; install the IntelliJ plugin separately.'
-        : 'The Windows PC running the manager (not necessarily this browser). Node.js and OpenCode may be installed.'
+        : 'The Windows PC running the manager (not necessarily this browser). Continue configuration may be created.'
       : `Target group: ${step.target}`;
     if (!window.confirm(`${action}: ${step.label}\n${target}\n\nContinue?`)) return;
     setMessage(null);
@@ -143,7 +143,7 @@ function Setup({ socket, onShowConsole }) {
           <li>Output streams live in the <strong>Console</strong> tab.</li>
           <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
           <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
-          <li>The optional OpenCode step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
+          <li>The optional Continue step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
           <li>The optional Continue step configures that same manager PC, not the browser device. Install the Continue IntelliJ plugin separately; existing configurations are not overwritten.</li>
           <li>Backup and maintenance of TrueNAS are intentionally not available here.</li>
         </ul>
