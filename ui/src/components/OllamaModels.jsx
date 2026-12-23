@@ -5,6 +5,21 @@ function OllamaModels() {
   const [models, setModels] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [localCheck, setLocalCheck] = useState(null);
+  const [checkingLocal, setCheckingLocal] = useState(false);
+
+  const checkLocal = async () => {
+    setCheckingLocal(true);
+    setLocalCheck(null);
+    try {
+      const { data } = await axios.get('/api/ollama/local-check');
+      setLocalCheck(data);
+    } catch {
+      setLocalCheck({ ok: false, reason: 'manager' });
+    } finally {
+      setCheckingLocal(false);
+    }
+  };
 
   const refresh = async () => {
     setLoading(true);
@@ -38,6 +53,27 @@ function OllamaModels() {
           ) : <p>No models installed. Run the Ollama setup to download the defaults.</p>}
         </div>
       )}
+      <div>
+        <button className="btn btn-secondary" onClick={checkLocal} disabled={checkingLocal}>
+          {checkingLocal ? '⏳ Checking local connection...' : '🔌 Check OpenCode connection'}
+        </button>
+        <p className="app-description">Checks the Ubuntu server's Ollama API directly from the manager computer, not necessarily from the computer running OpenCode.</p>
+        {localCheck?.ok && (
+          <p role="status">✅ The Ubuntu Ollama API responded ({localCheck.modelCount} installed models). This does not verify OpenCode's configuration or connectivity from another computer.</p>
+        )}
+        {localCheck && !localCheck.ok && (
+          <div className="server-stats-error" role="alert">
+            {localCheck.reason === 'manager' ? (
+              <p>❌ Could not contact the manager. Check its connection and try again.</p>
+            ) : (
+              <>
+                <p>❌ {localCheck.reason === 'refused' ? 'The Ubuntu server refused the connection on port 11434.' : localCheck.reason === 'response' ? 'The Ubuntu endpoint did not return a valid Ollama response.' : 'The Ubuntu Ollama API could not be reached.'}</p>
+                <p>Check UBUNTU_HOST, that Ollama is running and listening on the trusted LAN, and the firewall. If OpenCode runs on another device, test the connection there too. See <code>ansible/README.md</code>.</p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -141,7 +141,7 @@ function Setup({ socket, onShowConsole }) {
           <li>Output streams live in the <strong>Console</strong> tab.</li>
           <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
           <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
-          <li>The optional OpenCode step changes the Windows PC running the manager, not the browser device or Ubuntu server. See <code>ansible/README.md</code> to open the SSH tunnel afterwards.</li>
+          <li>The optional OpenCode step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
           <li>Backup and maintenance of TrueNAS are intentionally not available here.</li>
         </ul>
       </div>

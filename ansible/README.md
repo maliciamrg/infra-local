@@ -61,24 +61,28 @@ The optional `playbooks/install-opencode-windows.yml` runs locally from WSL,
 using the Windows account that launched WSL. It does not install Ollama on
 Windows or modify the Ubuntu service. It requires WSL interoperability,
 Windows Package Manager (`winget`), internet access and any permissions needed
-by the Node.js installer. From the repository root in WSL, run:
+by the Node.js installer.
 
 Alternatively, in the manager open **Setup** and use **Install OpenCode on this
 Windows PC**. The Ollama dashboard card links to Setup. Start with the dry run,
 then disable dry-run and confirm to install on the Windows machine running the
 manager (which may be different from the device displaying the dashboard).
-The SSH tunnel is a separate manual step.
+The manager uses `UBUNTU_HOST` from its environment for the Ollama address.
 
+For a manual run from the repository root in WSL, replace the example address
+with the Ubuntu server's LAN address or DNS name:
 ```bash
-ansible-playbook ansible/playbooks/install-opencode-windows.yml --check
-ansible-playbook ansible/playbooks/install-opencode-windows.yml
+ansible-playbook ansible/playbooks/install-opencode-windows.yml --check -e opencode_ollama_host=ubuntu.example
+ansible-playbook ansible/playbooks/install-opencode-windows.yml -e opencode_ollama_host=ubuntu.example
 ```
 
 The playbook installs Node.js LTS if missing, installs `opencode-ai` globally
 with npm if missing, and creates `~/.config/opencode/opencode.json` for the
 Windows user. It registers `qwen2.5-coder:7b` and `qwen3:8b` explicitly: they
-must already be pulled on the Ubuntu server. It never replaces an existing
-OpenCode JSON or JSONC configuration; if one exists, add the provider manually
+must already be pulled on the Ubuntu server. When it finds the earlier
+playbook-generated localhost provider, it changes only its endpoint and saves a
+backup beside the configuration. It does not replace other existing
+OpenCode JSON or JSONC configurations; if one exists, add the provider manually
 using the [Ollama OpenCode guide](https://docs.ollama.com/integrations/opencode).
 For `opencode-ai`, add this entry under the existing `provider` object:
 
@@ -86,7 +90,7 @@ For `opencode-ai`, add this entry under the existing `provider` object:
 "ollama": {
   "npm": "@ai-sdk/openai-compatible",
   "name": "Ollama",
-  "options": { "baseURL": "http://127.0.0.1:11434/v1" },
+  "options": { "baseURL": "http://ubuntu.example:11434/v1" },
   "models": {
     "qwen2.5-coder:7b": { "name": "Qwen2.5 Coder 7B" },
     "qwen3:8b": { "name": "Qwen3 8B" }
@@ -94,27 +98,22 @@ For `opencode-ai`, add this entry under the existing `provider` object:
 }
 ```
 
-Restart PowerShell after installation to pick up PATH changes.
-
-Open a Windows PowerShell terminal and keep the SSH tunnel running:
-
-```powershell
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:11434:127.0.0.1:11434 -p SSH_PORT -i "$HOME\.ssh\YOUR_KEY" USER@UBUNTU_HOST
-```
-
-Replace the placeholders with the server's SSH port, user, host and a Windows
-key authorized on Ubuntu. If local port 11434 is already in use, stop the
-conflicting listener or choose another local port and update OpenCode's
-`baseURL` accordingly. In a second terminal, check the tunnel and start OpenCode:
+Replace `ubuntu.example` with the server address. Restart PowerShell after
+installation to pick up PATH changes. From Windows, verify direct connectivity
+and start OpenCode:
 
 ```powershell
-curl.exe http://127.0.0.1:11434/api/tags
+curl.exe http://ubuntu.example:11434/api/tags
 opencode --version
 opencode
 ```
 
-Select the model with `/models`. The tunnel protects this connection, but
-**does not restrict Ollama's existing LAN listener**. Its API has no
-authentication, so keep it on a trusted LAN and restrict access with a firewall.
+The Ollama dashboard card's **Check OpenCode connection** checks the server
+configured by `UBUNTU_HOST` from the manager machine. A successful response does
+not verify OpenCode's settings or connectivity from a different computer.
+
+Select the model with `/models`. This direct HTTP connection is **unencrypted
+and unauthenticated**. Keep it on a trusted LAN, restrict port 11434 to trusted
+devices with a firewall, and never expose it to the Internet.
 Model context and tool support depend on the model and Ollama configuration;
 see the Ollama guide above for OpenCode's context requirements.

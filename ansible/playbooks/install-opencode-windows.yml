@@ -7,8 +7,17 @@
 
   vars:
     opencode_script: "{{ playbook_dir }}/../scripts/install-opencode-windows.ps1"
+    opencode_ollama_host: "{{ lookup('env', 'UBUNTU_HOST') }}"
 
   tasks:
+    - name: Require the Ubuntu server address
+      ansible.builtin.assert:
+        that:
+          - opencode_ollama_host | length > 0
+          - opencode_ollama_host is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')
+          - opencode_ollama_host not in ['localhost', '127.0.0.1']
+        fail_msg: "Set opencode_ollama_host to the Ubuntu server's LAN address or DNS name."
+
     - name: Find the Windows PowerShell executable in WSL
       ansible.builtin.command:
         argv: [which, powershell.exe]
@@ -35,6 +44,8 @@
           - "{{ windows_script.stdout }}"
           - -Action
           - status
+          - -OllamaHost
+          - "{{ opencode_ollama_host }}"
       register: opencode_status
       changed_when: false
       check_mode: false
@@ -59,9 +70,9 @@
         - not ansible_check_mode
       changed_when: true
 
-    - name: Create the Ollama provider configuration if absent
+    - name: Configure the direct Ollama connection
       ansible.builtin.command:
-        argv: ["{{ windows_powershell.stdout }}", -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ windows_script.stdout }}", -Action, configure]
+        argv: ["{{ windows_powershell.stdout }}", -NoProfile, -NonInteractive, -ExecutionPolicy, Bypass, -File, "{{ windows_script.stdout }}", -Action, configure, -OllamaHost, "{{ opencode_ollama_host }}"]
       when:
         - not opencode_windows.configured
         - not ansible_check_mode

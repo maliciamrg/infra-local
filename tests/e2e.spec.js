@@ -3,7 +3,7 @@ import axios from 'axios';
 import https from 'https';
 
 // Read-only suite: it never starts, stops or restarts a service.
-const BASE_URL = 'http://localhost:3000';
+const BASE_URL = process.env.MANAGER_TEST_BASE_URL || 'http://localhost:3000';
 const APPS = [
   { name: 'frigate', label: 'Frigate', port: '8971', protocol: 'https', login: true },
   { name: 'ollama', label: 'Ollama', port: '11434', protocol: 'http', login: false },
@@ -155,6 +155,32 @@ test.describe('Dashboard', () => {
     await expect(models).not.toContainText('No models installed');
   });
 
+  test('Ollama local check reports success, failure and retry', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    let response = { ok: false, reason: 'refused' };
+    await page.route('**/api/ollama/local-check', route => route.fulfill({ json: response }));
+    await openDashboard(page);
+    const models = page.getByRole('region', { name: 'Ollama models' });
+    await expect(models).toContainText('directly from the manager computer');
+    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await expect(models.getByRole('alert')).toContainText('refused the connection');
+    await expect(models.getByRole('alert')).toContainText('UBUNTU_HOST');
+    response = { ok: true, modelCount: 2 };
+    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await expect(models.getByRole('status')).toContainText('2 installed models');
+    await expect(models.getByRole('status')).toContainText("does not verify OpenCode");
+    await expect(models.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('Ollama local check distinguishes manager connection failures', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/ollama/local-check', route => route.abort());
+    await openDashboard(page);
+    const models = page.getByRole('region', { name: 'Ollama models' });
+    await models.getByRole('button', { name: 'Check OpenCode connection' }).click();
+    await expect(models.getByRole('alert')).toContainText('Could not contact the manager');
+  });
+
   test('Ollama card links to the Windows controller setup and starts a dry run', async ({ page }) => {
     await page.route('**/api/status', route => route.fulfill({ json: {} }));
     await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
@@ -195,6 +221,44 @@ test.describe('Dashboard', () => {
 });
 
 test.describe('Other tabs', () => {
+  test('test runner restores running state after changing tabs', async ({ page }) => {
+    await page.route('**/api/test/results', route => route.fulfill({ json: { stats: {}, suites: [] } }));
+    await page.route('**/api/test/status', route => route.fulfill({ json: { running: true, lastError: null } }));
+    await page.goto('/');
+    await page.locator('button.tab:has-text("Tests")').click();
+    await expect(page.getByRole('button', { name: 'Running Tests' })).toBeDisabled();
+    await expect(page.getByRole('status')).toContainText('Tests are running');
+    await page.locator('button.tab:has-text("Console")').click();
+    await page.locator('button.tab:has-text("Tests")').click();
+    await expect(page.getByRole('button', { name: 'Running Tests' })).toBeDisabled();
+  });
+
+  test('test runner shows a duplicate-run error and resynchronizes', async ({ page }) => {
+    await page.route('**/api/test/results', route => route.fulfill({ json: { stats: {}, suites: [] } }));
+    let active = false;
+    await page.route('**/api/test/status', route => route.fulfill({ json: { running: active, lastError: null } }));
+    await page.route('**/api/test/run', route => {
+      active = true;
+      return route.fulfill({ status: 409, json: { error: 'Tests are already running. Wait for them to finish.' } });
+    });
+    await page.goto('/');
+    await page.locator('button.tab:has-text("Tests")').click();
+    await page.getByRole('button', { name: 'Run All Tests' }).click();
+    await expect(page.getByRole('alert')).toContainText('Tests are already running');
+    await expect(page.getByRole('button', { name: 'Running Tests' })).toBeDisabled();
+  });
+
+  test('test runner shows failures and permits a retry', async ({ page }) => {
+    await page.route('**/api/test/results', route => route.fulfill({ status: 404, json: {} }));
+    await page.route('**/api/test/status', route => route.fulfill({ json: { running: false, lastError: null } }));
+    await page.route('**/api/test/run', route => route.fulfill({ status: 500, json: { error: 'Check the manager logs, then try again.' } }));
+    await page.goto('/');
+    await page.locator('button.tab:has-text("Tests")').click();
+    await page.getByRole('button', { name: 'Run All Tests' }).click();
+    await expect(page.getByRole('alert')).toContainText('Check the manager logs');
+    await expect(page.getByRole('button', { name: 'Run All Tests' })).toBeEnabled();
+  });
+
   test('tests tab is accessible', async ({ page }) => {
     await page.goto('/');
     await page.locator('button.tab:has-text("Tests")').click();

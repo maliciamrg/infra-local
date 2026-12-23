@@ -116,6 +116,12 @@ Real-time command output and logs:
 4. View detailed results
 5. Click **📊 View Full Report** for HTML report
 
+Tests launched from the dashboard use the running manager and its configured
+port; they do not start a second server. Command-line tests start their own
+manager on port 3000 and require that port to be free.
+Only one dashboard-triggered run can execute at a time; the Tests tab shows
+the running state and any execution error, even after switching tabs.
+
 ### From the command line:
 ```bash
 npm test                    # Run all tests (headless)

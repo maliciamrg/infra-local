@@ -11,6 +11,8 @@ import { promisify } from 'util';
 import fs from 'fs/promises';
 import { collectServerStats } from './server-stats.js';
 import { parseOllamaModels } from './ollama-models.js';
+import { checkLocalOllama } from './ollama-local-check.js';
+import { createTestRunner } from './test-runner.js';
 
 dotenv.config();
 
@@ -122,6 +124,11 @@ app.get('/api/ollama/models', async (req, res) => {
     console.error('Could not read Ollama models:', error.message);
     res.status(503).json({ error: 'Could not load Ollama models. Check that Ollama is running and SSH access to the Ubuntu server works, then try again.' });
   }
+});
+
+app.get('/api/ollama/local-check', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await checkLocalOllama({ host: UBUNTU_HOST }));
 });
 
 // First-login credentials, read on demand from the server (never stored in the repo).
@@ -319,7 +326,7 @@ const SETUP_STEPS = [
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'opencode-windows', file: 'install-opencode-windows.yml', icon: '💻', label: 'Install OpenCode on this Windows PC',
-    description: 'Optional: installs Node.js and OpenCode on the PC running the manager, not on the Ubuntu server. Configure the SSH tunnel separately.', target: 'localhost', windowsController: true },
+    description: 'Optional: installs OpenCode on the manager PC and connects it directly to Ollama on the trusted LAN.', target: 'localhost', windowsController: true },
   { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
     description: 'Generates a read-only TrueNAS report.', target: 'truenas' }
 ];
@@ -612,6 +619,12 @@ app.post('/api/setup/:id/run', async (req, res) => {
   }
 
   const args = [`playbooks/${step.file}`, '-i', step.windowsController ? 'localhost,' : 'inventory/hosts.yml'];
+  if (step.windowsController) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1'].includes(UBUNTU_HOST.toLowerCase())) {
+      return res.status(412).json({ error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring OpenCode.' });
+    }
+    args.push('-e', `opencode_ollama_host=${UBUNTU_HOST}`);
+  }
   if (req.body?.check) args.push('--check', '--diff');
   if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {
     args.push('--vault-password-file', process.env.ANSIBLE_VAULT_PASSWORD_FILE);
@@ -627,28 +640,48 @@ app.post('/api/setup/:id/run', async (req, res) => {
   res.json({ started: true });
 });
 
-// Run tests
-app.post('/api/test/run', async (req, res) => {
-  try {
-    io.emit('test:start');
-    
+const testRunner = createTestRunner({
+  emit: (event, data) => io.emit(event, data),
+  execute: async () => {
     const reportsDir = path.join(REPO_ROOT, 'reports');
     await fs.mkdir(reportsDir, { recursive: true });
-    
-    await execAsync(
-      `npx playwright test --reporter=json > "${path.join(reportsDir, 'test-results.json')}"`,
-      { shell: true, cwd: REPO_ROOT }
-    );
-    
     const resultsFile = path.join(reportsDir, 'test-results.json');
-    const results = JSON.parse(await fs.readFile(resultsFile, 'utf-8'));
-    
-    io.emit('test:complete', { success: true });
-    res.json(results);
-  } catch (error) {
-    io.emit('test:error', { error: error.message });
-    res.status(500).json({ error: error.message });
+    let executionError = null;
+    try {
+      await execAsync(
+        `npx playwright test --reporter=json > "${path.join(reportsDir, 'test-results.json')}"`,
+        {
+          shell: true,
+          cwd: REPO_ROOT,
+          env: { ...process.env, MANAGER_TEST_BASE_URL: `http://localhost:${PORT}` }
+        }
+      );
+    } catch (error) {
+      executionError = error;
+    }
+    let report;
+    try {
+      report = JSON.parse(await fs.readFile(resultsFile, 'utf-8'));
+    } catch (error) {
+      throw executionError || error;
+    }
+    if (executionError && (executionError.code !== 1 || !report.stats || !Array.isArray(report.suites) || !report.stats.unexpected)) {
+      throw executionError;
+    }
+    return report;
   }
+});
+
+app.get('/api/test/status', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(testRunner.status());
+});
+
+app.post('/api/test/run', async (req, res) => {
+  const result = await testRunner.run();
+  if (result.conflict) return res.status(409).json({ error: 'Tests are already running. Wait for them to finish before starting another run.' });
+  if (result.error) return res.status(500).json({ error: result.error });
+  res.json(result.results);
 });
 
 // Get test results
@@ -658,7 +691,9 @@ app.get('/api/test/results', async (req, res) => {
     const results = JSON.parse(await fs.readFile(resultsFile, 'utf-8'));
     res.json(results);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    if (error.code === 'ENOENT') return res.status(404).json({ error: 'No test results yet. Run the tests to create a report.' });
+    console.error('Could not read test results:', error);
+    res.status(500).json({ error: 'Could not read the test report. Run the tests again or check the manager logs.' });
   }
 });
 

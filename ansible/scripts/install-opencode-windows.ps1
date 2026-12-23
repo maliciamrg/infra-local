@@ -2,10 +2,17 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('status', 'install-node', 'install-opencode', 'configure')]
     [string]$Action,
+    [Parameter(Mandatory = $true)]
+    [string]$OllamaHost,
     [string]$ConfigPath = (Join-Path $HOME '.config\opencode\opencode.json')
 )
 
 $ErrorActionPreference = 'Stop'
+if ($OllamaHost -notmatch '^[a-zA-Z0-9][a-zA-Z0-9.-]*$' -or
+    $OllamaHost -in @('localhost', '127.0.0.1')) {
+    throw 'Set OllamaHost to the Ubuntu server LAN address or DNS name.'
+}
+$baseUrl = "http://${OllamaHost}:11434/v1"
 $env:PATH = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
     [Environment]::GetEnvironmentVariable('Path', 'User') + ';' +
     (Join-Path $env:APPDATA 'npm') + ';' + $env:PATH
@@ -23,9 +30,14 @@ function Test-Configuration {
     }
     $provider = $config.provider.ollama
     if ($provider -and $provider.npm -eq '@ai-sdk/openai-compatible' -and
-        $provider.options.baseURL -eq 'http://127.0.0.1:11434/v1' -and
+        $provider.options.baseURL -eq $baseUrl -and
         $provider.models.'qwen2.5-coder:7b' -and $provider.models.'qwen3:8b') {
         return $true
+    }
+    if ($provider -and $provider.npm -eq '@ai-sdk/openai-compatible' -and
+        $provider.options.baseURL -eq 'http://127.0.0.1:11434/v1' -and
+        $provider.models.'qwen2.5-coder:7b' -and $provider.models.'qwen3:8b') {
+        return $false
     }
     throw "An OpenCode configuration already exists at $ConfigPath. Add the Ollama provider manually; the file will not be overwritten."
 }
@@ -52,6 +64,15 @@ switch ($Action) {
     }
     'configure' {
         if (Test-Configuration) { exit 0 }
+        if (Test-Path -LiteralPath $ConfigPath) {
+            $configuration = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+            $configuration.provider.ollama.options.baseURL = $baseUrl
+            $backup = $ConfigPath + '.before-direct-lan.' + [guid]::NewGuid().ToString('N') + '.bak'
+            Copy-Item -LiteralPath $ConfigPath -Destination $backup
+            $json = $configuration | ConvertTo-Json -Depth 100
+            [System.IO.File]::WriteAllText($ConfigPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+            exit 0
+        }
         $directory = Split-Path -Parent $ConfigPath
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
         $configuration = @{
@@ -60,7 +81,7 @@ switch ($Action) {
                 ollama = @{
                     npm = '@ai-sdk/openai-compatible'
                     name = 'Ollama'
-                    options = @{ baseURL = 'http://127.0.0.1:11434/v1' }
+                    options = @{ baseURL = $baseUrl }
                     models = @{
                         'qwen2.5-coder:7b' = @{ name = 'Qwen2.5 Coder 7B' }
                         'qwen3:8b' = @{ name = 'Qwen3 8B' }

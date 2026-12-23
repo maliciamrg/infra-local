@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const managerUrl = process.env.MANAGER_TEST_BASE_URL;
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: false,
@@ -13,12 +15,12 @@ export default defineConfig({
     ['list']
   ],
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: managerUrl || 'http://localhost:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure'
   },
-  webServer: {
+  webServer: managerUrl ? undefined : {
     command: 'npm run api:start',
     url: 'http://localhost:3000',
     reuseExistingServer: false,

@@ -5,30 +5,58 @@ function TestRunner({ socket }) {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    // Load previous test results
+    let active = true;
+    let eventReceived = false;
     loadResults();
 
-    if (socket) {
-      socket.on('test:start', () => setRunning(true));
-      socket.on('test:complete', () => {
-        setRunning(false);
-        loadResults();
-      });
-      socket.on('test:error', (data) => {
-        setRunning(false);
-        console.error('Test error:', data);
-      });
-    }
-
-    return () => {
-      if (socket) {
-        socket.off('test:start');
-        socket.off('test:complete');
-        socket.off('test:error');
+    const syncStatus = async () => {
+      try {
+        const response = await axios.get('/api/test/status');
+        if (active && !eventReceived) {
+          setRunning(response.data.running);
+          setError(response.data.lastError || '');
+        }
+        if (active) setStatusLoaded(true);
+      } catch {
+        if (active) {
+          setStatusLoaded(false);
+          setError('Could not check the test runner. Check the manager connection and reopen the Tests tab.');
+        }
       }
     };
+    if (socket) {
+      const onStart = () => { eventReceived = true; setRunning(true); setError(''); };
+      const onComplete = () => {
+        eventReceived = true;
+        setRunning(false);
+        loadResults();
+      };
+      const onError = (data) => {
+        eventReceived = true;
+        setRunning(false);
+        setResults(null);
+        setError(data?.error || 'Test run failed. Check the manager logs and try again.');
+      };
+      const onConnect = () => { eventReceived = false; syncStatus(); };
+      socket.on('test:start', onStart);
+      socket.on('test:complete', onComplete);
+      socket.on('test:error', onError);
+      socket.on('connect', onConnect);
+      syncStatus();
+      return () => {
+        active = false;
+        socket.off('test:start', onStart);
+        socket.off('test:complete', onComplete);
+        socket.off('test:error', onError);
+        socket.off('connect', onConnect);
+      };
+    }
+    syncStatus();
+    return () => { active = false; };
   }, [socket]);
 
   const loadResults = async () => {
@@ -36,19 +64,38 @@ function TestRunner({ socket }) {
       const response = await axios.get('/api/test/results');
       setResults(response.data);
     } catch (error) {
-      console.error('Failed to load test results:', error);
+      if (error.response?.status === 404) {
+        setResults(null);
+      } else {
+        setError(error.response?.data?.error || 'Could not load test results. Check the manager connection and try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const runTests = async () => {
+    setError('');
     setRunning(true);
     try {
-      await axios.post('/api/test/run');
-    } catch (error) {
-      console.error('Failed to run tests:', error);
+      const response = await axios.post('/api/test/run');
+      setResults(response.data);
       setRunning(false);
+    } catch (error) {
+      setError(error.response?.data?.error || 'Could not start the tests. Check the manager connection and try again.');
+      if (error.response?.status === 409) {
+        setRunning(true);
+        try {
+          const response = await axios.get('/api/test/status');
+          setRunning(response.data.running);
+          if (!response.data.running) await loadResults();
+        } catch {
+          setStatusLoaded(false);
+          setError('Could not check the test runner. Check the manager connection and reopen the Tests tab.');
+        }
+      } else {
+        setRunning(false);
+      }
     }
   };
 
@@ -75,7 +122,8 @@ function TestRunner({ socket }) {
         <button
           className="btn btn-primary"
           onClick={runTests}
-          disabled={running}
+          disabled={running || !statusLoaded}
+          title={!statusLoaded ? 'Checking the test runner status' : running ? 'Tests are already running' : undefined}
         >
           {running ? '⏳ Running Tests...' : '▶ Run All Tests'}
         </button>
@@ -83,6 +131,9 @@ function TestRunner({ socket }) {
           📊 View Full Report
         </a>
       </div>
+
+      {error && <p className="server-stats-error" role="alert">❌ {error}</p>}
+      {running && <p role="status">⏳ Tests are running. You can leave this tab and return later.</p>}
 
       {results && (
         <div className="test-summary">
