@@ -10,6 +10,7 @@ import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import { collectServerStats } from './server-stats.js';
+import { checkMounts } from './mounts-check.js';
 import { parseOllamaModels } from './ollama-models.js';
 import { checkLocalOllama } from './ollama-local-check.js';
 import { createTestRunner } from './test-runner.js';
@@ -319,9 +320,12 @@ app.get('/api/app/:name/logs', async (req, res) => {
   }
 });
 
-// Ansible setup steps exposed in the UI. Only whitelisted, non-TrueNAS-mutating
-// playbooks are listed (backup/maintenance/site require explicit manual authorization).
+// Setup steps exposed in the UI. Mutating TrueNAS steps (marked `mutating`) are
+// dry-run by default in the UI; backup/site stay manual.
 const SETUP_STEPS = [
+  { id: 'truenas-maintenance', file: 'maintenance.yml', icon: '🗄️', label: '0. Configure TrueNAS (datasets, SMB/NFS shares)',
+    description: 'Additive only: creates missing datasets and SMB/NFS shares, enables the SMB/NFS services, and recreates a share whose path or allowed hosts differ. Never deletes datasets or data. Dry-run first.', target: 'truenas', mutating: true },
+
   { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
   { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama',
@@ -331,11 +335,27 @@ const SETUP_STEPS = [
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'continue-windows', file: 'configure-continue-windows.yml', icon: '💻', label: 'Configure Continue on this Windows PC',
-    description: 'Creates a Continue configuration for the manager PC using qwen3:8b on the Ubuntu Ollama API; does not install the IntelliJ plugin or overwrite an existing configuration.', target: 'localhost', windowsController: true },
-  { id: 'audit', file: 'audit.yml', icon: '🔍', label: 'Audit TrueNAS (read-only)',
-    description: 'Generates a read-only TrueNAS report.', target: 'truenas' }
+    description: 'Creates a Continue configuration for the manager PC using qwen3:8b on the Ubuntu Ollama API; does not install the IntelliJ plugin or overwrite an existing configuration.', target: 'localhost', windowsController: true }
 ];
 let setupRunning = null;
+// "Run all" chain, driven by the server so it survives UI tab changes.
+let setupQueue = null;
+
+const advanceSetupQueue = (success) => {
+  const queue = setupQueue;
+  if (!queue) return;
+  const next = success ? queue.remaining.shift() : null;
+  if (!next) {
+    setupQueue = null;
+    return;
+  }
+  startSetupStep(next, queue.check).then((refusal) => {
+    if (!refusal) return;
+    setupQueue = null;
+    io.emit('command:output', { type: 'stderr', data: `Run all stopped before "${next.id}": ${refusal.body.error}\n` });
+    io.emit('setup:done', { id: next.id, success: false });
+  });
+};
 
 const IS_WINDOWS = process.platform === 'win32';
 const ANSIBLE_DIR = path.join(REPO_ROOT, 'ansible');
@@ -384,6 +404,7 @@ const streamProcess = ({ cmd, args, cwd, label, action, id }) => {
     if (success) io.emit('command:complete', { app: label, action, success: true });
     else io.emit('command:error', { app: label, error });
     io.emit('setup:done', { id, success });
+    advanceSetupQueue(success);
   };
   let noHosts = false;
   const watch = (d) => {
@@ -454,6 +475,16 @@ app.get('/api/server-stats', async (req, res) => {
   }
   const servers = await collectServerStats(hostvars, (args, input) => inRunner(runner, 'ssh', args, 20000, input));
   res.json({ servers, collectedAt: new Date().toISOString() });
+});
+
+app.get('/api/mounts/check', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const runner = await detectRunner();
+  if (!runner) return res.json({ ok: false, reason: 'runner' });
+  res.json(await checkMounts(
+    { host: UBUNTU_HOST, user: UBUNTU_USER, port: UBUNTU_PORT, keyFile: UBUNTU_SSH_KEY },
+    (args, input) => inRunner(runner, 'ssh', args, 60000, input)
+  ));
 });
 
 // Full prerequisite report shown on the start page.
@@ -585,63 +616,78 @@ app.post('/api/setup/repair', async (req, res) => {
   res.json({ started: true });
 });
 
-app.post('/api/setup/:id/run', async (req, res) => {
-  const step = SETUP_STEPS.find((s) => s.id === req.params.id);
-  if (!step) return res.status(404).json({ error: 'Unknown setup step' });
-  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
+// Validates and starts one setup step. Returns { status, body } on refusal, null once started.
+const startSetupStep = async (step, check) => {
+  if (setupRunning) return { status: 409, body: { error: `"${setupRunning}" is already running` } };
 
   if (step.target === 'ubuntu') {
     const secrets = path.join(ANSIBLE_DIR, 'group_vars', 'ubuntu-server', 'local-secrets.yml');
     try {
       await fs.access(secrets);
     } catch {
-      return res.status(412).json({
+      return { status: 412, body: {
         error: 'Missing ansible/group_vars/ubuntu-server/local-secrets.yml. Copy local-secrets.example.yml to local-secrets.yml and fill in the values.'
-      });
+      } };
     }
   }
 
   const runner = await detectRunner();
   if (!runner) {
-    return res.status(412).json({ error: 'Ansible is not installed', code: 'ANSIBLE_MISSING' });
+    return { status: 412, body: { error: 'Ansible is not installed', code: 'ANSIBLE_MISSING' } };
   }
 
   if (step.windowsController) {
     if ((!IS_WINDOWS && !process.env.WSL_DISTRO_NAME) || (IS_WINDOWS && runner.mode !== 'wsl') ||
         !(await inRunner(runner, 'which', ['powershell.exe'], 10000)).ok ||
         !(await inRunner(runner, 'which', ['wslpath'], 10000)).ok) {
-      return res.status(412).json({ error: 'Windows controller setup requires Ansible in WSL with Windows interoperability enabled.' });
+      return { status: 412, body: { error: 'Windows controller setup requires Ansible in WSL with Windows interoperability enabled.' } };
     }
   } else {
     const inventory = path.join(ANSIBLE_DIR, 'inventory', 'hosts.yml');
     try {
       await fs.access(inventory);
     } catch {
-      return res.status(412).json({
+      return { status: 412, body: {
         error: 'Missing ansible/inventory/hosts.yml. Copy inventory/hosts.example.yml to hosts.yml and set your host IPs.'
-      });
+      } };
     }
   }
 
   const args = [`playbooks/${step.file}`, '-i', step.windowsController ? 'localhost,' : 'inventory/hosts.yml'];
   if (step.windowsController) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1', '0.0.0.0'].includes(UBUNTU_HOST.toLowerCase())) {
-      return res.status(412).json({ error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring a Windows client.' });
+      return { status: 412, body: { error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring a Windows client.' } };
     }
     args.push('-e', `continue_ollama_host=${UBUNTU_HOST}`);
   }
-  if (req.body?.check) args.push('--check', '--diff');
+  if (check) args.push('--check', '--diff');
   if (process.env.ANSIBLE_VAULT_PASSWORD_FILE) {
     args.push('--vault-password-file', process.env.ANSIBLE_VAULT_PASSWORD_FILE);
   }
 
-  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
+  if (setupRunning) return { status: 409, body: { error: `"${setupRunning}" is already running` } };
   const { cmd, args: fullArgs } = buildCommand(runner, args);
   streamProcess({
     cmd, args: fullArgs, cwd: ANSIBLE_DIR,
-    label: step.label, action: req.body?.check ? 'dry-run' : 'run', id: step.id
+    label: step.label, action: check ? 'dry-run' : 'run', id: step.id
   });
+  return null;
+};
 
+app.post('/api/setup/run-all', async (req, res) => {
+  const check = !!req.body?.check;
+  const steps = SETUP_STEPS.filter((s) => !s.windowsController);
+  const refusal = await startSetupStep(steps[0], check);
+  if (refusal) return res.status(refusal.status).json(refusal.body);
+  setupQueue = { check, remaining: steps.slice(1) };
+  res.json({ started: true, steps: steps.map((s) => s.id) });
+});
+
+app.post('/api/setup/:id/run', async (req, res) => {
+  const step = SETUP_STEPS.find((s) => s.id === req.params.id);
+  if (!step) return res.status(404).json({ error: 'Unknown setup step' });
+  const refusal = await startSetupStep(step, !!req.body?.check);
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   res.json({ started: true });
 });
 

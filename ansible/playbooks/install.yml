@@ -1,4 +1,4 @@
-﻿---
+---
 - name: Préparer le serveur Ubuntu pour Docker Compose
   hosts: ubuntu
   become: true
@@ -16,37 +16,38 @@
     # Partages SMB à monter
     smb_mounts:
       - name: SourceCode
-        path: /srv/SourceCode
+        path: /mnt/BigBoy/SourceCode
       - name: WebSite
-        path: /srv/WebSite
+        path: /mnt/Ssd1to/WebSite
       - name: Ollama
-        path: /srv/Ollama
+        path: /mnt/BigBoy/Ollama
       - name: Videoclub
-        path: /srv/Videoclub
+        path: /mnt/BigBoy/Videoclub
       - name: System
-        path: /srv/System
+        path: /mnt/BigBoy/System
       - name: Photocopie
-        path: /srv/Photocopie
+        path: /mnt/DataSafe/Photocopie
       - name: Photo
-        path: /srv/Photo
+        path: /mnt/DataSafe/Photo
       - name: Home
-        path: /srv/Home
+        path: /mnt/Ssd1to/Home
+      - name: HomeAssistant
+        path: /mnt/BigBoy/HomeAssistant
+      - name: Etc
+        path: /mnt/Ssd1to/Etc
+      - name: Mail
+        path: /mnt/Ssd1to/Mail
 
-    # Partages NFS à monter
-    nfs_mounts:
-      - remote_path: /mnt/BigBoy/DatabaseBackups
-        local_path: /srv/DatabaseBackups
+    # Partages NFS a monter : meme chemin sur TrueNAS et sur Ubuntu.
+    # Exportes par maintenance.yml (nfs_shares_to_create) vers cette machine.
+    # Tous les autres partages sont montes en SMB (smb_mounts), egalement sous /mnt.
+    nfs_paths:
+      - /mnt/BigBoy/DatabaseBackups
+      - /mnt/BigBoy/Ftp
 
+    # Les points de montage SMB/NFS (/mnt/...) sont crees par le module mount ;
+    # les creer ici provoque "File exists" quand un montage ou automount existe deja.
     app_directories:
-      - /srv/SourceCode
-      - /srv/WebSite
-      - /srv/Ollama
-      - /srv/Videoclub
-      - /srv/System
-      - /srv/Photocopie
-      - /srv/Photo
-      - /srv/Home
-      - /srv/Mail
       - /srv/frigate/config
       - /srv/frigate/storage
 
@@ -167,14 +168,6 @@
         groups: docker
         append: true
 
-    - name: Créer les points de montage NFS
-      ansible.builtin.file:
-        path: "{{ item.local_path }}"
-        state: directory
-      loop: "{{ nfs_mounts }}"
-      loop_control:
-        label: "{{ item.local_path }}"
-
     - name: Créer les répertoires applicatifs
       ansible.builtin.file:
         path: "{{ item }}"
@@ -210,6 +203,39 @@
     # MONTAGES SMB
     # ---------------------------------------------------------
 
+    # Idempotence : d'anciennes lignes fstab (NFS ou autre source) sur les memes chemins
+    # laissent des montages casses ("File exists") qui bloquent le module mount.
+    - name: Supprimer les anciennes lignes fstab des points de montage SMB
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^(?!//{{ truenas_ip | regex_escape }}/{{ item.name | regex_escape }}\s)\S+\s+{{ item.path | regex_escape }}\s'
+        state: absent
+      loop: "{{ smb_mounts }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: stale_fstab
+
+    - name: Recharger systemd après nettoyage de fstab
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: stale_fstab is changed
+
+    - name: Démonter les montages SMB obsolètes ou cassés
+      ansible.builtin.shell: |
+        p="{{ item.path }}"
+        if findmnt -n -o FSTYPE --mountpoint "$p" | grep -Eq '^nfs'; then
+          umount -l "$p" && echo CLEANED
+        elif ! stat "$p" >/dev/null 2>&1 && grep -q " $p " /proc/self/mountinfo; then
+          umount -l "$p" && echo CLEANED
+        fi
+      args:
+        executable: /bin/bash
+      loop: "{{ smb_mounts }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: stale_mounts
+      changed_when: "'CLEANED' in stale_mounts.stdout"
+
     - name: Monter les partages SMB TrueNAS
       ansible.posix.mount:
         src: "//{{ truenas_ip }}/{{ item.name }}"
@@ -229,16 +255,16 @@
 
     - name: Monter les partages NFS TrueNAS
       ansible.posix.mount:
-        src: "{{ truenas_ip }}:{{ item.remote_path }}"
-        path: "{{ item.local_path }}"
+        src: "{{ truenas_ip }}:{{ item }}"
+        path: "{{ item }}"
         fstype: nfs4
         opts: "rw,hard,_netdev,nofail,x-systemd.automount"
         dump: "0"
         passno: "0"
         state: mounted
-      loop: "{{ nfs_mounts }}"
+      loop: "{{ nfs_paths }}"
       loop_control:
-        label: "{{ item.remote_path }}"
+        label: "{{ item }}"
 
   handlers:
     - name: Restart Docker for NVIDIA runtime

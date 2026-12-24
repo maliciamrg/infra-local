@@ -27,7 +27,8 @@ with Socket.IO events for live output.
 
 ## Rules
 - State-changing actions are POST endpoints only; WebSockets are for display updates.
-- Never expose backup/maintenance/TrueNAS-mutating playbooks in the UI.
+- Never expose backup or other TrueNAS-mutating playbooks in the UI. The only exception is the
+  `mutating` "Configure TrueNAS" setup step (maintenance.yml): dry-run is the default.
 - No secrets in the UI, logs or responses.
 - Don't hardcode Docker or Ansible commands in components; call the API.
 

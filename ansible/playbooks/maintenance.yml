@@ -16,9 +16,6 @@
       - name: BigBoy/SourceCode
         comments: "Depots Git, codes sources, projets de developpement et configurations versionnees"
 
-      - name: BigBoy/WebSite
-        comments: "Fichiers des sites web, contenus web, medias et ressources publiees"
-
       - name: BigBoy/Ollama
         comments: "Modeles IA locaux, fichiers de configuration et donnees Ollama"
 
@@ -33,6 +30,9 @@
 
       - name: BigBoy/DatabaseBackups
         comments: "Sauvegardes des bases de donnees PostgreSQL, MySQL, MariaDB et autres applications"
+
+      - name: BigBoy/System
+        comments: "Configurations, fichiers techniques et scripts systeme"
 
       # DataSafe : donnees importantes
       - name: DataSafe/System
@@ -51,6 +51,12 @@
       - name: Ssd1to/Mail
         comments: "Archives de messagerie, courriers electroniques et donnees associees"
 
+      - name: Ssd1to/Etc
+        comments: "Configurations des services"
+
+      - name: Ssd1to/WebSite
+        comments: "Fichiers des sites web, contenus web, medias et ressources publiees"
+
     # ---------------------------------------------------------
     # PARTAGES SMB
     # ---------------------------------------------------------
@@ -61,7 +67,7 @@
         enabled: true
 
       - name: WebSite
-        path: /mnt/BigBoy/WebSite
+        path: /mnt/Ssd1to/WebSite
         enabled: true
 
       - name: Ollama
@@ -96,19 +102,29 @@
         path: /mnt/Ssd1to/Home
         enabled: true
 
+      - name: Etc
+        path: /mnt/Ssd1to/Etc
+        enabled: true
+
       - name: Mail
         path: /mnt/Ssd1to/Mail
-        enabled: false
+        enabled: true
 
     # ---------------------------------------------------------
     # PARTAGES NFS
     # ---------------------------------------------------------
 
+    # Montes sur Ubuntu au meme chemin (voir nfs_paths dans install.yml);
+    # les autres partages sont en SMB (shares_to_create).
     nfs_shares_to_create:
       - path: /mnt/BigBoy/DatabaseBackups
         comment: "Sauvegardes PostgreSQL, MySQL et MariaDB"
         hosts:
           - "{{ ubuntu_server_ip }}"
+        ro: false
+      - path: /mnt/BigBoy/Ftp
+        comment: "Espace d'echange FTP"
+        hosts: ["{{ ubuntu_server_ip }}"]
         ro: false
 
   tasks:
@@ -125,6 +141,7 @@
           - service.query
       register: services_raw
       changed_when: false
+      check_mode: false
 
     - name: Convertir les services
       ansible.builtin.set_fact:
@@ -194,6 +211,7 @@
           - pool.dataset.query
       register: existing_datasets_raw
       changed_when: false
+      check_mode: false
 
     - name: Convertir les datasets
       ansible.builtin.set_fact:
@@ -233,6 +251,7 @@
           - sharing.smb.query
       register: existing_shares_raw
       changed_when: false
+      check_mode: false
 
     - name: Convertir les partages SMB
       ansible.builtin.set_fact:
@@ -248,6 +267,8 @@
       loop_control:
         label: "{{ item.name }}"
       changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
 
     - name: Supprimer les partages SMB dont le chemin a changé
       ansible.builtin.command:
@@ -281,10 +302,37 @@
           - sharing.smb.query
       register: existing_shares_raw
       changed_when: false
+      check_mode: false
 
     - name: Actualiser la liste des partages SMB
       ansible.builtin.set_fact:
         existing_shares: "{{ existing_shares_raw.stdout | from_json }}"
+
+    - name: Activer les partages SMB existants désactivés
+      ansible.builtin.command:
+        argv:
+          - midclt
+          - call
+          - sharing.smb.update
+          - "{{ existing_smb_share.id | string }}"
+          - "{{ {'enabled': true} | to_json }}"
+      vars:
+        existing_smb_share: >-
+          {{
+            existing_shares
+            | selectattr('name', 'equalto', item.name)
+            | list
+            | first
+            | default({})
+          }}
+      loop: "{{ shares_to_create }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - item.enabled | default(true)
+        - existing_smb_share | length > 0
+        - not existing_smb_share.enabled | default(true)
+      register: smb_enable
 
     - name: Créer les partages SMB absents
       ansible.builtin.command:
@@ -327,6 +375,7 @@
           - sharing.nfs.query
       register: existing_nfs_shares_raw
       changed_when: false
+      check_mode: false
 
     - name: Convertir les partages NFS existants
       ansible.builtin.set_fact:
@@ -342,6 +391,8 @@
       loop_control:
         label: "{{ item.path }}"
       changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
 
     - name: Supprimer les partages NFS dont les IP sont différentes
       ansible.builtin.command:
@@ -375,6 +426,7 @@
           - sharing.nfs.query
       register: existing_nfs_shares_raw
       changed_when: false
+      check_mode: false
 
     - name: Mettre à jour la liste des partages NFS
       ansible.builtin.set_fact:

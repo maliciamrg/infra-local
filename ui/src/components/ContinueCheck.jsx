@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
-function ContinueCheck() {
+function ContinueCheck({ runSignal = 0 }) {
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
 
@@ -17,6 +17,10 @@ function ContinueCheck() {
       setChecking(false);
     }
   };
+
+  useEffect(() => {
+    if (runSignal > 0) check();
+  }, [runSignal]);
 
   return (
     <section aria-label="Continue connection test">

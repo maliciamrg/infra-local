@@ -3,6 +3,7 @@ import axios from 'axios';
 import ServerStats from './ServerStats';
 import OllamaModels from './OllamaModels';
 import ContinueCheck from './ContinueCheck';
+import MountsCheck from './MountsCheck';
 
 function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
@@ -89,6 +90,10 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
       </div>
 
       <ServerStats />
+      <section className="dashboard-info">
+        <h3>Ubuntu network mounts</h3>
+        <MountsCheck />
+      </section>
 
       <div className="apps-grid">
         {apps.map((app) => (

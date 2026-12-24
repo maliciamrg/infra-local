@@ -190,6 +190,46 @@ test.describe('Dashboard', () => {
     await expect(models.getByRole('alert')).toHaveCount(0);
   });
 
+  test('Ubuntu mounts check lists unmounted shares', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    let response = { ok: false, reason: 'unmounted', missingCount: 1, mounts: [
+      { path: '/srv/Photo', source: '//nas/Photo', fstype: 'cifs', mounted: true },
+      { path: '/srv/Home', source: '//nas/Home', fstype: 'cifs', mounted: false }
+    ] };
+    await page.route('**/api/mounts/check', route => route.fulfill({ json: response }));
+    await openDashboard(page);
+    const section = page.getByRole('region', { name: 'Ubuntu mounts test' });
+    await section.getByRole('button', { name: 'Test Ubuntu network mounts' }).click();
+    await expect(section.getByRole('alert')).toContainText('1 of 2 mounts are not mounted');
+    await expect(section).toContainText('/srv/Home');
+    response = { ok: false, reason: 'ssh' };
+    await section.getByRole('button', { name: 'Test Ubuntu network mounts' }).click();
+    await expect(section.getByRole('alert')).toContainText('SSH');
+    response = { ok: true, mounts: [{ path: '/srv/Photo', source: '//nas/Photo', fstype: 'cifs', mounted: true }] };
+    await section.getByRole('button', { name: 'Test Ubuntu network mounts' }).click();
+    await expect(section.getByRole('status')).toContainText('All 1 network mounts are mounted');
+  });
+
+  test('Setup run-all starts the server-side chain without a typed confirmation', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
+    await page.route('**/api/setup/steps', route => route.fulfill({ json: {
+      running: null,
+      steps: [{ id: 'truenas-maintenance', label: '0. Configure TrueNAS', icon: 'x', description: 'Additive', target: 'truenas', mutating: true }]
+    } }));
+    const bodies = [];
+    await page.route('**/api/setup/run-all', route => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ json: { started: true } });
+    });
+    page.on('dialog', dialog => { expect(dialog.type()).toBe('confirm'); return dialog.accept(); });
+    await openDashboard(page);
+    await page.locator('button.tab:has-text("Setup")').click();
+    await page.getByRole('button', { name: 'Dry-run all steps' }).click();
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0]).toEqual({ check: true });
+  });
+
   test('Ollama local check distinguishes manager connection failures', async ({ page }) => {
     await page.route('**/api/status', route => route.fulfill({ json: {} }));
     await page.route('**/api/ollama/local-check', route => route.abort());

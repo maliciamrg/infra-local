@@ -37,6 +37,21 @@ function Setup({ socket, onShowConsole }) {
     });
   }, []);
 
+  const runAll = async () => {
+    const list = steps.filter((s) => !s.windowsController && !s.unavailable);
+    const action = dryRun ? 'dry-run' : 'RUN';
+    if (!window.confirm(`${action} all steps in order, stopping at the first failure:\n${list.map((s) => `- ${s.label} (${s.target})`).join('\n')}\n\nContinue?`)) return;
+    setMessage(null);
+    try {
+      await axios.post('/api/setup/run-all', { check: dryRun });
+      setRunning('run-all');
+      onShowConsole();
+    } catch (error) {
+      if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
+      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+    }
+  };
+
   useEffect(() => {
     if (!socket) return;
     const onDone = ({ id, success }) => {
@@ -106,6 +121,14 @@ function Setup({ socket, onShowConsole }) {
           <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
           Dry-run only (no changes, recommended first)
         </label>
+        <button
+          className="btn btn-primary"
+          disabled={!!running || !preflight?.ready || steps.length === 0}
+          onClick={runAll}
+          title="Runs every step in order and stops at the first failure; the optional Windows Continue step is excluded"
+        >
+          {dryRun ? '🧪 Dry-run all steps' : '▶ Run all steps'}
+        </button>
       </div>
 
       {message && <div className={`status-badge ${message.ok ? 'running' : 'stopped'}`}>{message.text}</div>}
@@ -138,14 +161,14 @@ function Setup({ socket, onShowConsole }) {
       <div className="dashboard-info">
         <h3>💡 How it works</h3>
         <ul>
-          <li>Run steps in order: <strong>Install</strong>, then <strong>Deploy</strong>, then 3D printer.</li>
-          <li>Start with a dry-run, then untick the box to apply for real.</li>
+          <li>Run steps in order: <strong>Configure TrueNAS</strong>, <strong>Install</strong>, then <strong>Deploy</strong>, then 3D printer.</li>
+          <li>Start with a dry-run, then untick the box to apply for real. <strong>Run all steps</strong> chains every step in order and stops at the first failure (the optional Windows Continue step is excluded).</li>
           <li>Output streams live in the <strong>Console</strong> tab.</li>
           <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
           <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
           <li>The optional Continue step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
           <li>The optional Continue step configures that same manager PC, not the browser device. Install the Continue IntelliJ plugin separately; existing configurations are not overwritten.</li>
-          <li>Backup and maintenance of TrueNAS are intentionally not available here.</li>
+          <li>Configure TrueNAS is additive (no deletions of datasets or data) but changes the NAS: review the dry-run first. TrueNAS backup stays unavailable here.</li>
         </ul>
       </div>
     </div>
