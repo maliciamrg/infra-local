@@ -5,7 +5,7 @@
   vars_files:
     - ../group_vars/3d_printer.yml
   roles:
-    - common
-    - klipper
-    - moonraker
-    - mainsail
+    - role: ../roles/common
+    - role: ../roles/klipper
+    - role: ../roles/moonraker
+    - role: ../roles/mainsail
