@@ -469,8 +469,10 @@ app.get('/api/server-stats', async (req, res) => {
   let hostvars;
   try {
     hostvars = JSON.parse(inventory.stdout)._meta.hostvars;
-    if (!hostvars || typeof hostvars !== 'object' || Array.isArray(hostvars)) throw new Error('Missing host variables');
-  } catch {
+    if (!hostvars || typeof hostvars !== 'object' || Array.isArray(hostvars)) {
+      console.error('Missing host variables');
+    }
+  } catch (error) {
     return res.status(503).json({ error: 'Cannot parse the inventory. Check its configuration in Prerequisites.' });
   }
   const servers = await collectServerStats(hostvars, (args, input) => inRunner(runner, 'ssh', args, 20000, input));
