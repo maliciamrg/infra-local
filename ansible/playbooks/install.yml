@@ -18,13 +18,15 @@
       - name: SourceCode
         path: /mnt/BigBoy/SourceCode
       - name: WebSite
-        path: /mnt/Ssd1to/WebSite
+        path: /mnt/BigBoy/WebSite
       - name: Ollama
         path: /mnt/BigBoy/Ollama
       - name: Videoclub
         path: /mnt/BigBoy/Videoclub
       - name: System
         path: /mnt/BigBoy/System
+      - name: Services
+        path: /srv
       - name: Photocopie
         path: /mnt/DataSafe/Photocopie
       - name: Photo
@@ -42,7 +44,7 @@
     # Exportes par maintenance.yml (nfs_shares_to_create) vers cette machine.
     # Tous les autres partages sont montes en SMB (smb_mounts), egalement sous /mnt.
     nfs_paths:
-      - /mnt/BigBoy/DatabaseBackups
+      - /mnt/BigBoy/Database
       - /mnt/BigBoy/Ftp
 
     # Les points de montage SMB/NFS (/mnt/...) sont crees par le module mount ;
