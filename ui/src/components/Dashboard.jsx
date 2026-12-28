@@ -4,6 +4,7 @@ import ServerStats from './ServerStats';
 import OllamaModels from './OllamaModels';
 import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
+import NfsMaprootCheck from './NfsMaprootCheck';
 
 function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
@@ -93,6 +94,10 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
       <section className="dashboard-info">
         <h3>Ubuntu network mounts</h3>
         <MountsCheck />
+      </section>
+      <section className="dashboard-info">
+        <h3>TrueNAS NFS Maproot</h3>
+        <NfsMaprootCheck />
       </section>
 
       <div className="apps-grid">

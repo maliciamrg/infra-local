@@ -90,6 +90,10 @@
         path: /mnt/BigBoy/System
         enabled: true
 
+      - name: Database
+        path: /mnt/BigBoy/Database
+        enabled: true
+
       - name: Services
         path: /mnt/BigBoy/Services
         enabled: true
@@ -120,6 +124,8 @@
 
     # Montes sur Ubuntu au meme chemin (voir nfs_paths dans install.yml);
     # les autres partages sont en SMB (shares_to_create).
+    nfs_maproot_user: root
+    nfs_maproot_group: wheel
     nfs_shares_to_create:
       - path: /mnt/BigBoy/Database
         comment: "Sauvegardes PostgreSQL, MySQL et MariaDB"
@@ -385,6 +391,26 @@
       ansible.builtin.set_fact:
         existing_nfs_shares: "{{ existing_nfs_shares_raw.stdout | from_json }}"
 
+    - name: Vérifier les mappings Mapall avant de configurer Maproot
+      ansible.builtin.assert:
+        that:
+          - not (existing_nfs_share.mapall_user | default('', true))
+          - not (existing_nfs_share.mapall_group | default('', true))
+        fail_msg: "Le partage {{ item.path }} utilise Mapall ; vérifiez sa configuration avant de définir Maproot."
+      vars:
+        existing_nfs_share: "{{ existing_nfs_shares | selectattr('path', 'equalto', item.path) | first | default({}) }}"
+      loop: "{{ nfs_shares_to_create }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Prévisualiser les mappings NFS Maproot
+      ansible.builtin.debug:
+        msg: "{{ item.path }} : Maproot utilisateur={{ nfs_maproot_user }}, groupe={{ nfs_maproot_group }}"
+      loop: "{{ nfs_shares_to_create }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: ansible_check_mode
+
     - name: Vérifier que les chemins des partages NFS existent
       ansible.builtin.command:
         argv:
@@ -446,13 +472,33 @@
               'path': item.path,
               'comment': item.comment | default(''),
               'hosts': item.hosts | default([]),
-              'ro': item.ro | default(false)
+              'ro': item.ro | default(false),
+              'maproot_user': nfs_maproot_user,
+              'maproot_group': nfs_maproot_group
             } | to_json }}"
       loop: "{{ nfs_shares_to_create }}"
       loop_control:
         label: "{{ item.path }}"
       when: item.path not in (existing_nfs_shares | map(attribute='path') | list)
       register: nfs_creation
+
+    - name: Mettre à jour Maproot sur les partages NFS existants
+      ansible.builtin.command:
+        argv:
+          - midclt
+          - call
+          - sharing.nfs.update
+          - "{{ existing_nfs_share.id | string }}"
+          - "{{ {'maproot_user': nfs_maproot_user, 'maproot_group': nfs_maproot_group} | to_json }}"
+      vars:
+        existing_nfs_share: "{{ existing_nfs_shares | selectattr('path', 'equalto', item.path) | first | default({}) }}"
+      loop: "{{ nfs_shares_to_create }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when:
+        - existing_nfs_share | length > 0
+        - (existing_nfs_share.maproot_user | default('', true)) != nfs_maproot_user or (existing_nfs_share.maproot_group | default('', true)) != nfs_maproot_group
+      register: nfs_maproot_update
 
     # ---------------------------------------------------------
     # RESUME

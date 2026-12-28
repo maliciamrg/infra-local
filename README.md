@@ -81,6 +81,20 @@ full workflow. Maintenance can create datasets and shares and enable or start
 SMB/NFS services. The preceding inventory backup and following audit do not
 make those changes reversible.
 
+Managed NFS exports map client root to TrueNAS `root:wheel` (Maproot user
+`root`, group `wheel`), giving root on an allowed client root-level access
+subject to filesystem permissions. Use only trusted clients and review the
+export host restrictions. Existing exports with Mapall configured must be
+reviewed manually before Maproot can be applied; the playbook will not clear
+Mapall. Review the dry-run, then verify the NFS Maproot columns in the
+read-only TrueNAS audit report or in the TrueNAS UI. The audit does not test
+client access or permissions. The manager's Dashboard and Tests tabs also
+provide a read-only mapping check for the configured exports on the single
+TrueNAS host in inventory; it does not verify client access, export host
+restrictions, or filesystem permissions. Dry-run lists the intended Maproot
+values but does not predict every TrueNAS API change. Mapall conflicts are
+checked during the NFS stage, after earlier maintenance tasks may have run.
+
 The Ubuntu deployment playbook copies the Compose files to the Ubuntu host and
 seeds `/srv/frigate/config/config.yml` from its example without replacing a
 local config. Frigate is configured for the four listed cameras, with NVIDIA

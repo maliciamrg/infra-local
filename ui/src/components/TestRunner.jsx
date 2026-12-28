@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
+import NfsMaprootCheck from './NfsMaprootCheck';
 
 function TestRunner({ socket }) {
   const [running, setRunning] = useState(false);
@@ -125,7 +126,7 @@ function TestRunner({ socket }) {
         <button className="btn btn-primary" onClick={() => setCheckSignal((n) => n + 1)}>
           ▶ Run all checks
         </button>
-        <p className="app-description">Runs the read-only checks below (Continue/Ollama and Ubuntu mounts). The Playwright suite has its own button further down.</p>
+        <p className="app-description">Runs the read-only checks below (Continue/Ollama, Ubuntu mounts, and TrueNAS NFS Maproot). The Playwright suite has its own button further down.</p>
       </div>
       <div className="dashboard-info">
         <h3>Continue and Ollama</h3>
@@ -134,6 +135,10 @@ function TestRunner({ socket }) {
       <div className="dashboard-info">
         <h3>Ubuntu network mounts</h3>
         <MountsCheck runSignal={checkSignal} />
+      </div>
+      <div className="dashboard-info">
+        <h3>TrueNAS NFS Maproot</h3>
+        <NfsMaprootCheck runSignal={checkSignal} />
       </div>
       <div className="test-controls">
         <button

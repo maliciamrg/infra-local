@@ -169,6 +169,7 @@ function Setup({ socket, onShowConsole }) {
           <li>The optional Continue step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
           <li>The optional Continue step configures that same manager PC, not the browser device. Install the Continue IntelliJ plugin separately; existing configurations are not overwritten.</li>
           <li>Configure TrueNAS is additive (no deletions of datasets or data) but changes the NAS: review the dry-run first. TrueNAS backup stays unavailable here.</li>
+          <li>Managed NFS exports map client root to TrueNAS root:wheel. Allow only trusted clients; use the Dashboard or Tests Maproot check after reviewing changes.</li>
         </ul>
       </div>
     </div>

@@ -14,6 +14,7 @@ import { checkMounts } from './mounts-check.js';
 import { parseOllamaModels } from './ollama-models.js';
 import { checkLocalOllama } from './ollama-local-check.js';
 import { createTestRunner } from './test-runner.js';
+import { checkNfsMaproot, parseMaintenanceConfig } from './nfs-maproot-check.js';
 
 dotenv.config();
 
@@ -324,7 +325,7 @@ app.get('/api/app/:name/logs', async (req, res) => {
 // dry-run by default in the UI; backup/site stay manual.
 const SETUP_STEPS = [
   { id: 'truenas-maintenance', file: 'maintenance.yml', icon: '🗄️', label: '0. Configure TrueNAS (datasets, SMB/NFS shares)',
-    description: 'Additive only: creates missing datasets and SMB/NFS shares, enables the SMB/NFS services, and recreates a share whose path or allowed hosts differ. Never deletes datasets or data. Dry-run first.', target: 'truenas', mutating: true },
+    description: 'Creates missing datasets and shares, enables SMB/NFS, and may recreate shares. Managed NFS exports map client root to root:wheel; restrict access to trusted clients. Review the dry-run first.', target: 'truenas', mutating: true },
 
   { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
@@ -487,6 +488,27 @@ app.get('/api/mounts/check', async (req, res) => {
     { host: UBUNTU_HOST, user: UBUNTU_USER, port: UBUNTU_PORT, keyFile: UBUNTU_SSH_KEY },
     (args, input) => inRunner(runner, 'ssh', args, 60000, input)
   ));
+});
+
+app.get('/api/nfs/maproot-check', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const runner = await detectRunner();
+  if (!runner) return res.json({ ok: false, reason: 'runner' });
+  let plays;
+  try {
+    plays = parseMaintenanceConfig(await fs.readFile(path.join(ANSIBLE_DIR, 'playbooks', 'maintenance.yml'), 'utf8'));
+  } catch {
+    return res.json({ ok: false, reason: 'config' });
+  }
+  const inventory = await inRunner(runner, 'ansible-inventory', ['-i', 'inventory/hosts.yml', '--list'], 30000);
+  if (!inventory.ok) return res.json({ ok: false, reason: 'inventory' });
+  let parsed;
+  try {
+    parsed = JSON.parse(inventory.stdout);
+  } catch {
+    return res.json({ ok: false, reason: 'inventory' });
+  }
+  res.json(await checkNfsMaproot(parsed, plays, (args, input) => inRunner(runner, 'ssh', args, 20000, input)));
 });
 
 // Full prerequisite report shown on the start page.

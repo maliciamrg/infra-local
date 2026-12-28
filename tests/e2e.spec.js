@@ -210,6 +210,33 @@ test.describe('Dashboard', () => {
     await expect(section.getByRole('status')).toContainText('All 1 network mounts are mounted');
   });
 
+  test('TrueNAS NFS mapping check reports mismatch, errors and success on dashboard and Tests', async ({ page }) => {
+    await page.route('**/api/status', route => route.fulfill({ json: {} }));
+    await page.route('**/api/prereqs', route => route.fulfill({ json: { checks: [] } }));
+    await page.route('**/api/server-stats', route => route.fulfill({ json: { servers: [] } }));
+    let response = { ok: false, expectedUser: 'root', expectedGroup: 'wheel', exports: [
+      { path: '/mnt/pool/data', ok: false, user: null, group: null, missing: false }
+    ] };
+    await page.route('**/api/nfs/maproot-check', route => route.fulfill({ json: response }));
+    await openDashboard(page);
+    let section = page.getByRole('region', { name: 'TrueNAS NFS Maproot test' });
+    await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
+    await expect(section.getByRole('alert')).toContainText('missing or differ');
+    await expect(section).toContainText('/mnt/pool/data');
+    response = { ok: false, reason: 'ssh' };
+    await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
+    await expect(section.getByRole('alert')).toContainText('SSH');
+    response = { ok: true, expectedUser: 'root', expectedGroup: 'wheel', exports: [
+      { path: '/mnt/pool/data', ok: true, user: 'root', group: 'wheel' }
+    ] };
+    await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
+    await expect(section.getByRole('status')).toContainText('root:wheel');
+    await page.locator('button.tab:has-text("Tests")').click();
+    section = page.getByRole('region', { name: 'TrueNAS NFS Maproot test' });
+    await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
+    await expect(section.getByRole('status')).toContainText('All managed NFS mappings match');
+  });
+
   test('Setup run-all starts the server-side chain without a typed confirmation', async ({ page }) => {
     await page.route('**/api/status', route => route.fulfill({ json: {} }));
     await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
