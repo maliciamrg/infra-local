@@ -5,6 +5,7 @@ import OllamaModels from './OllamaModels';
 import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
 import NfsMaprootCheck from './NfsMaprootCheck';
+import TrueNasDavidChecks from './TrueNasDavidChecks';
 
 function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
@@ -88,6 +89,9 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
         <button className="btn btn-secondary" onClick={onRefresh}>
           🔄 Refresh Status
         </button>
+        <button className="btn btn-secondary" onClick={onGoToSetup}>
+          Open setup quality gates
+        </button>
       </div>
 
       <ServerStats />
@@ -98,6 +102,10 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
       <section className="dashboard-info">
         <h3>TrueNAS NFS Maproot</h3>
         <NfsMaprootCheck />
+      </section>
+      <section className="dashboard-info">
+        <h3>TrueNAS user and dataset ACLs</h3>
+        <TrueNasDavidChecks />
       </section>
 
       <div className="apps-grid">
@@ -184,7 +192,7 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
           <li>Use <strong>Restart</strong> to reload an application safely</li>
           <li>Use <strong>Stop</strong> to shut down an application</li>
           <li>Click the application link to access its web interface</li>
-          <li>Go to the <strong>Tests</strong> tab to run automated tests</li>
+          <li>Go to <strong>Setup &amp; Tests</strong> to run automated tests</li>
         </ul>
       </div>
     </div>

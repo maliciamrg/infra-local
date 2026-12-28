@@ -1,39 +1,64 @@
-import React, { useEffect, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
-function CommandConsole({ socket }) {
+const CommandConsole = forwardRef(function CommandConsole({ socket }, ref) {
   const [logs, setLogs] = useState([]);
   const [autoScroll, setAutoScroll] = useState(true);
+  const outputRef = useRef(null);
+
+  useImperativeHandle(ref, () => ({
+    append: (entry) => setLogs((prev) => [...prev, entry])
+  }), []);
+
+  useEffect(() => {
+    if (autoScroll && outputRef.current) {
+      outputRef.current.scrollTop = outputRef.current.scrollHeight;
+    }
+  }, [logs, autoScroll]);
 
   useEffect(() => {
     if (!socket) return;
 
-    socket.on('command:output', (data) => {
+    const onOutput = (data) => {
       setLogs((prev) => [...prev, { type: data.type, text: data.data }]);
-    });
+    };
 
-    socket.on('command:start', (data) => {
+    const onStart = (data) => {
       setLogs((prev) => [
         ...prev,
         { type: 'info', text: `\n📌 ${data.action || 'Starting'} ${data.app}...\n` }
       ]);
-    });
+    };
 
-    socket.on('command:complete', (data) => {
+    const onComplete = (data) => {
       setLogs((prev) => [
         ...prev,
         { type: 'success', text: `✅ ${data.action || 'Command'} completed successfully\n` }
       ]);
-    });
+    };
 
-    socket.on('command:error', (data) => {
+    const onError = (data) => {
       setLogs((prev) => [...prev, { type: 'error', text: `❌ Error: ${data.error}\n` }]);
-    });
+    };
+    const onTestStart = () => setLogs((prev) => [...prev, { type: 'info', text: '▶ Playwright test suite started.\n' }]);
+    const onTestComplete = () => setLogs((prev) => [...prev, { type: 'info', text: 'Playwright test suite finished. See test results or the full report.\n' }]);
+    const onTestError = (data) => setLogs((prev) => [...prev, { type: 'error', text: `❌ ${data.error}\n` }]);
+
+    socket.on('command:output', onOutput);
+    socket.on('command:start', onStart);
+    socket.on('command:complete', onComplete);
+    socket.on('command:error', onError);
+    socket.on('test:start', onTestStart);
+    socket.on('test:complete', onTestComplete);
+    socket.on('test:error', onTestError);
 
     return () => {
-      socket.off('command:output');
-      socket.off('command:start');
-      socket.off('command:complete');
-      socket.off('command:error');
+      socket.off('command:output', onOutput);
+      socket.off('command:start', onStart);
+      socket.off('command:complete', onComplete);
+      socket.off('command:error', onError);
+      socket.off('test:start', onTestStart);
+      socket.off('test:complete', onTestComplete);
+      socket.off('test:error', onTestError);
     };
   }, [socket]);
 
@@ -55,7 +80,7 @@ function CommandConsole({ socket }) {
         </button>
       </div>
 
-      <div className="console-output">
+      <div className="console-output" ref={outputRef} role="log" aria-label="Execution output">
         {logs.length === 0 ? (
           <div className="console-empty">📭 No logs yet. Execute a command to see output here.</div>
         ) : (
@@ -68,6 +93,6 @@ function CommandConsole({ socket }) {
       </div>
     </div>
   );
-}
+});
 
 export default CommandConsole;

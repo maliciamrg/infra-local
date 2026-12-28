@@ -82,7 +82,7 @@ npm run test:headed         # Visible browser
 - Prefer documentation edits and example configuration files over live secrets.
 - Never commit real `.env` files, keys, tokens, or host-specific credentials.
 - Keep `.env.example` files as the reference for required variables.
-- Do not add destructive commands or automatic modifications to TrueNAS datasets, ZFS pools, SMB shares, ACLs, or snapshots.
+- Do not add destructive commands or automatic modifications to TrueNAS datasets, ZFS pools, or snapshots.
 - Favor read-only TrueNAS audit and inventory tasks. The maintenance playbook
   can create datasets and shares and enable/start services, so review and obtain
   explicit authorization before running or changing it.

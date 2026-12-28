@@ -9,7 +9,7 @@ const REASONS = {
   manager: 'Could not contact the manager. Check its connection and try again.'
 };
 
-function MountsCheck({ runSignal = 0 }) {
+function MountsCheck({ runSignal = 0, onFeedback }) {
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
 
@@ -19,8 +19,10 @@ function MountsCheck({ runSignal = 0 }) {
     try {
       const { data } = await axios.get('/api/mounts/check');
       setResult(data);
+      onFeedback?.({ type: data.ok ? 'success' : 'error', text: data.ok ? `✅ All ${data.mounts.length} Ubuntu network mounts are mounted.` : `❌ Ubuntu mounts check: ${REASONS[data.reason] || 'Some mounts are unavailable. Review the results and check TrueNAS connectivity.'}` });
     } catch {
       setResult({ ok: false, reason: 'manager' });
+      onFeedback?.({ type: 'error', text: `❌ Ubuntu mounts check: ${REASONS.manager}` });
     } finally {
       setChecking(false);
     }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
-function ContinueCheck({ runSignal = 0 }) {
+function ContinueCheck({ runSignal = 0, onFeedback }) {
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
 
@@ -11,8 +11,10 @@ function ContinueCheck({ runSignal = 0 }) {
     try {
       const { data } = await axios.get('/api/ollama/continue-check');
       setResult(data);
+      onFeedback?.({ type: data.ok && data.modelPresent ? 'success' : 'error', text: data.ok ? (data.modelPresent ? '✅ Ollama responded and qwen3:8b is installed.' : '⚠️ Ollama responded, but qwen3:8b is not installed. Run Ollama setup or configure Continue with an installed model.') : '❌ Could not reach Ollama from the manager. Check UBUNTU_HOST, Ollama and the trusted LAN firewall, then retry.' });
     } catch {
       setResult({ ok: false, reason: 'manager' });
+      onFeedback?.({ type: 'error', text: '❌ Continue check: could not contact the manager. Check its connection and try again.' });
     } finally {
       setChecking(false);
     }

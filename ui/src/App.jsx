@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import io from 'socket.io-client';
 import axios from 'axios';
 import Prerequisites from './components/Prerequisites';
@@ -6,14 +6,11 @@ import Dashboard from './components/Dashboard';
 import Setup from './components/Setup';
 import TestRunner from './components/TestRunner';
 import CommandConsole from './components/CommandConsole';
-import './App.css';
 
 const TABS = [
   { id: 'start', step: '1', label: '🚦 Prerequisites' },
-  { id: 'setup', step: '2', label: '🛠️ Setup' },
-  { id: 'dashboard', step: '3', label: '📊 Dashboard' },
-  { id: 'tests', label: '✅ Tests' },
-  { id: 'console', label: '💻 Console' }
+  { id: 'setup', step: '2', label: '🛠️ Setup & Tests' },
+  { id: 'dashboard', step: '3', label: '📊 Dashboard' }
 ];
 
 function App() {
@@ -21,6 +18,8 @@ function App() {
   const [socket, setSocket] = useState(null);
   const [appStatus, setAppStatus] = useState({});
   const [loading, setLoading] = useState(true);
+  const consoleRef = useRef(null);
+  const showFeedback = (entry) => consoleRef.current?.append(entry);
 
   useEffect(() => {
     // Connect to WebSocket
@@ -73,18 +72,32 @@ function App() {
         {activeTab === 'start' && (
           <Prerequisites
             socket={socket}
-            onShowConsole={() => setActiveTab('console')}
+            onShowConsole={() => setActiveTab('setup')}
             onGoToSetup={() => setActiveTab('setup')}
           />
         )}
-        {activeTab === 'setup' && <Setup socket={socket} onShowConsole={() => setActiveTab('console')} />}
         {activeTab === 'dashboard' && (
           <Dashboard appStatus={appStatus} onRefresh={fetchStatus} loading={loading} onGoToSetup={() => setActiveTab('setup')} />
         )}
-        {activeTab === 'tests' && <TestRunner socket={socket} />}
-        {/* Keep the console mounted so streamed output is not lost when switching tabs */}
-        <div style={{ display: activeTab === 'console' ? 'block' : 'none' }}>
-          <CommandConsole socket={socket} />
+        <div className="workspace" style={{ display: activeTab === 'setup' ? 'grid' : 'none' }}>
+          {activeTab === 'setup' && (
+            <div className="workspace-actions">
+              <section aria-labelledby="setup-heading">
+                <h2 id="setup-heading">Ordered setup and quality gates</h2>
+                <p className="app-description">Run each quality gate before its setup action. Tests and setup are separate actions.</p>
+                <Setup socket={socket} onFeedback={showFeedback} />
+              </section>
+              <section aria-labelledby="tests-heading">
+                <h2 id="tests-heading">Test actions</h2>
+                <p className="app-description">Run each check separately from setup.</p>
+                <TestRunner socket={socket} onFeedback={showFeedback} />
+              </section>
+            </div>
+          )}
+          <section className="workspace-console" aria-labelledby="console-heading">
+            <h2 id="console-heading">Console</h2>
+            <CommandConsole ref={consoleRef} socket={socket} />
+          </section>
         </div>
       </main>
 

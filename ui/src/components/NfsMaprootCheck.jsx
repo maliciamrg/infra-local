@@ -10,7 +10,7 @@ const reasons = {
   manager: 'Could not contact the manager. Check its connection and retry.'
 };
 
-export default function NfsMaprootCheck({ runSignal = 0 }) {
+export default function NfsMaprootCheck({ runSignal = 0, onFeedback }) {
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
   const check = async () => {
@@ -19,8 +19,10 @@ export default function NfsMaprootCheck({ runSignal = 0 }) {
     try {
       const { data } = await axios.get('/api/nfs/maproot-check');
       setResult(data);
+      onFeedback?.({ type: data.ok ? 'success' : 'error', text: `${data.ok ? '✅ TrueNAS NFS mappings match.' : `❌ TrueNAS NFS check: ${reasons[data.reason] || 'Mappings are missing or differ. Review the results and TrueNAS configuration.'}`}` });
     } catch {
       setResult({ ok: false, reason: 'manager' });
+      onFeedback?.({ type: 'error', text: `❌ TrueNAS NFS check: ${reasons.manager}` });
     } finally {
       setChecking(false);
     }

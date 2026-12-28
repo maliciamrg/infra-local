@@ -3,14 +3,14 @@ import axios from 'axios';
 import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
 import NfsMaprootCheck from './NfsMaprootCheck';
+import TrueNasDavidChecks from './TrueNasDavidChecks';
 
-function TestRunner({ socket }) {
+function TestRunner({ socket, onFeedback }) {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [error, setError] = useState('');
-  const [checkSignal, setCheckSignal] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -28,7 +28,7 @@ function TestRunner({ socket }) {
       } catch {
         if (active) {
           setStatusLoaded(false);
-          setError('Could not check the test runner. Check the manager connection and reopen the Tests tab.');
+          setError('Could not check the test runner. Check the manager connection and reopen Setup & Tests.');
         }
       }
     };
@@ -85,6 +85,9 @@ function TestRunner({ socket }) {
       const response = await axios.post('/api/test/run');
       setResults(response.data);
       setRunning(false);
+      const passed = response.data.stats?.expected || 0;
+      const failed = response.data.stats?.unexpected || 0;
+      onFeedback({ type: failed ? 'error' : 'success', text: `Playwright results: ${passed} passed, ${failed} failed. Open the full report for details.` });
     } catch (error) {
       setError(error.response?.data?.error || 'Could not start the tests. Check the manager connection and try again.');
       if (error.response?.status === 409) {
@@ -95,17 +98,14 @@ function TestRunner({ socket }) {
           if (!response.data.running) await loadResults();
         } catch {
           setStatusLoaded(false);
-          setError('Could not check the test runner. Check the manager connection and reopen the Tests tab.');
+          setError('Could not check the test runner. Check the manager connection and reopen Setup & Tests.');
         }
       } else {
         setRunning(false);
       }
+      onFeedback({ type: 'error', text: `❌ ${error.response?.data?.error || 'Could not start the tests. Check the manager connection and try again.'}` });
     }
   };
-
-  if (loading && !results) {
-    return <div className="loading">Loading test results...</div>;
-  }
 
   const passCount = results?.stats?.expected || 0;
   const failCount = results?.stats?.unexpected || 0;
@@ -123,37 +123,39 @@ function TestRunner({ socket }) {
   return (
     <div className="test-runner">
       <div className="test-controls">
-        <button className="btn btn-primary" onClick={() => setCheckSignal((n) => n + 1)}>
-          ▶ Run all checks
-        </button>
-        <p className="app-description">Runs the read-only checks below (Continue/Ollama, Ubuntu mounts, and TrueNAS NFS Maproot). The Playwright suite has its own button further down.</p>
-      </div>
-      <div className="dashboard-info">
-        <h3>Continue and Ollama</h3>
-        <ContinueCheck runSignal={checkSignal} />
-      </div>
-      <div className="dashboard-info">
-        <h3>Ubuntu network mounts</h3>
-        <MountsCheck runSignal={checkSignal} />
-      </div>
-      <div className="dashboard-info">
-        <h3>TrueNAS NFS Maproot</h3>
-        <NfsMaprootCheck runSignal={checkSignal} />
-      </div>
-      <div className="test-controls">
         <button
           className="btn btn-primary"
           onClick={runTests}
           disabled={running || !statusLoaded}
           title={!statusLoaded ? 'Checking the test runner status' : running ? 'Tests are already running' : undefined}
         >
-          {running ? '⏳ Running Tests...' : '▶ Run All Tests'}
+          {running ? '⏳ Running Tests...' : '▶ Run All Test Suites'}
         </button>
         <a href="/reports/index.html" target="_blank" rel="noopener noreferrer" className="btn btn-secondary">
           📊 View Full Report
         </a>
       </div>
+      <details className="individual-checks">
+        <summary>Individual read-only checks</summary>
+      <div className="dashboard-info">
+        <h3>TrueNAS user and dataset ACLs</h3>
+        <TrueNasDavidChecks onFeedback={onFeedback} />
+      </div>
+      <div className="dashboard-info">
+        <h3>TrueNAS NFS Maproot</h3>
+        <NfsMaprootCheck onFeedback={onFeedback} />
+      </div>
+      <div className="dashboard-info">
+        <h3>Ubuntu network mounts</h3>
+        <MountsCheck onFeedback={onFeedback} />
+      </div>
+      <div className="dashboard-info">
+        <h3>Continue and Ollama</h3>
+        <ContinueCheck onFeedback={onFeedback} />
+      </div>
+      </details>
 
+      {loading && !results && <p className="app-description">Loading test results...</p>}
       {error && <p className="server-stats-error" role="alert">❌ {error}</p>}
       {running && <p role="status">⏳ Tests are running. You can leave this tab and return later.</p>}
 

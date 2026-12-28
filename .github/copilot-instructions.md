@@ -44,7 +44,7 @@ deployment project.
 - The maintenance playbook can create configured datasets and shares and
   enable/start SMB/NFS services; review and obtain explicit authorization
   before running or changing these operations.
-- Never add automatic pool or ACL changes, or changes to protected datasets
+- Never add automatic pool or changes to protected datasets
   (`ix-apps`, `.system`, `boot-pool`) without explicit approval.
 - Treat snapshots and reports as evidence, not as the source of truth for
   mutating actions.

@@ -15,6 +15,8 @@ import { parseOllamaModels } from './ollama-models.js';
 import { checkLocalOllama } from './ollama-local-check.js';
 import { createTestRunner } from './test-runner.js';
 import { checkNfsMaproot, parseMaintenanceConfig } from './nfs-maproot-check.js';
+import { checkDavidUser, checkDavidAcls } from './truenas-acl-check.js';
+import { evaluateGates, GATES_BY_STEP } from './setup-gates.js';
 
 dotenv.config();
 
@@ -327,18 +329,21 @@ const SETUP_STEPS = [
   { id: 'truenas-maintenance', file: 'maintenance.yml', icon: '🗄️', label: '0. Configure TrueNAS (datasets, SMB/NFS shares)',
     description: 'Creates missing datasets and shares, enables SMB/NFS, and may recreate shares. Managed NFS exports map client root to root:wheel; restrict access to trusted clients. Review the dry-run first.', target: 'truenas', mutating: true },
 
-  { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server',
+  { id: 'install', file: 'install.yml', icon: '🛠️', label: '1. Install Ubuntu server', gateLabel: '0 → 1 quality gate',
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
-  { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama',
+  { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama', gateLabel: '1 → 1b quality gate',
     description: 'Installs the native Ollama service (port 11434) and pulls the default models; allow several GB of disk space.', target: 'ubuntu' },
-  { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications',
+  { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications', gateLabel: '1b → 2 quality gate',
     description: 'Deploys the Frigate Compose project.', target: 'ubuntu' },
-  { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer',
+  { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer', gateLabel: '2 → 3 quality gate',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
-  { id: 'continue-windows', file: 'configure-continue-windows.yml', icon: '💻', label: 'Configure Continue on this Windows PC',
+  { id: 'test-suite', icon: '✅', label: '4. Run final test suite', gateLabel: 'Quality gate before test suites',
+    description: 'Runs the Playwright test suite after the infrastructure quality gates pass.', target: 'manager', finalTest: true },
+  { id: 'continue-windows', file: 'configure-continue-windows.yml', icon: '💻', label: 'Configure Continue on this Windows PC', gateLabel: 'Quality gate before Continue setup',
     description: 'Creates a Continue configuration for the manager PC using qwen3:8b on the Ubuntu Ollama API; does not install the IntelliJ plugin or overwrite an existing configuration.', target: 'localhost', windowsController: true }
 ];
 let setupRunning = null;
+let setupStarting = false;
 // "Run all" chain, driven by the server so it survives UI tab changes.
 let setupQueue = null;
 
@@ -350,10 +355,15 @@ const advanceSetupQueue = (success) => {
     setupQueue = null;
     return;
   }
-  startSetupStep(next, queue.check).then((refusal) => {
+  startSetupStep(next, queue.check, true).then((refusal) => {
     if (!refusal) return;
     setupQueue = null;
     io.emit('command:output', { type: 'stderr', data: `Run all stopped before "${next.id}": ${refusal.body.error}\n` });
+    io.emit('setup:done', { id: next.id, success: false });
+  }).catch((error) => {
+    console.error('Setup queue failed:', error);
+    setupQueue = null;
+    io.emit('command:output', { type: 'stderr', data: 'Setup stopped: quality gate evaluation failed. See manager logs.\n' });
     io.emit('setup:done', { id: next.id, success: false });
   });
 };
@@ -404,7 +414,7 @@ const streamProcess = ({ cmd, args, cwd, label, action, id }) => {
     setupRunning = null;
     if (success) io.emit('command:complete', { app: label, action, success: true });
     else io.emit('command:error', { app: label, error });
-    io.emit('setup:done', { id, success });
+    io.emit('setup:done', { id, success, queued: !!setupQueue && setupQueue.remaining.length > 0 && success });
     advanceSetupQueue(success);
   };
   let noHosts = false;
@@ -423,10 +433,14 @@ const streamProcess = ({ cmd, args, cwd, label, action, id }) => {
 
 app.get('/api/setup/steps', (req, res) => {
   const windowsController = IS_WINDOWS || !!process.env.WSL_DISTRO_NAME;
-  const steps = SETUP_STEPS.map((step) => step.windowsController && !windowsController
-    ? { ...step, unavailable: 'Requires the manager on Windows with WSL, or inside WSL on the Windows PC.' }
-    : step);
-  res.json({ steps, running: setupRunning });
+  const steps = SETUP_STEPS.map((step) => ({
+    ...step,
+    gates: GATES_BY_STEP[step.id],
+    ...(step.windowsController && !windowsController
+      ? { unavailable: 'Requires the manager on Windows with WSL, or inside WSL on the Windows PC.' }
+      : {})
+  }));
+  res.json({ steps, running: setupRunning || (setupStarting || setupQueue ? 'run-all' : null) });
 });
 
 const run = (cmd, args, timeout = 30000, cwd, input) =>
@@ -509,6 +523,76 @@ app.get('/api/nfs/maproot-check', async (req, res) => {
     return res.json({ ok: false, reason: 'inventory' });
   }
   res.json(await checkNfsMaproot(parsed, plays, (args, input) => inRunner(runner, 'ssh', args, 20000, input)));
+});
+
+const loadTrueNasContext = async () => {
+  const runner = await detectRunner();
+  if (!runner) throw new Error('Ansible unavailable');
+  const plays = parseMaintenanceConfig(await fs.readFile(path.join(ANSIBLE_DIR, 'playbooks', 'maintenance.yml'), 'utf8'));
+  const inv = await inRunner(runner, 'ansible-inventory', ['-i', 'inventory/hosts.yml', '--list'], 30000);
+  if (!inv.ok) throw new Error('Inventory unavailable');
+  return { plays, inventory: JSON.parse(inv.stdout), runSsh: (args, input) => inRunner(runner, 'ssh', args, 20000, input) };
+};
+
+const readDavidUser = async () => {
+  try {
+    const { inventory, runSsh } = await loadTrueNasContext();
+    return await checkDavidUser(inventory, runSsh);
+  } catch (error) {
+    console.error('TrueNAS user check failed:', error.message);
+    return { ok: false, reason: 'config' };
+  }
+};
+
+const readDavidAcls = async () => {
+  try {
+    const { inventory, plays, runSsh } = await loadTrueNasContext();
+    return await checkDavidAcls(inventory, plays, runSsh);
+  } catch (error) {
+    console.error('TrueNAS ACL check failed:', error.message);
+    return { ok: false, reason: 'config' };
+  }
+};
+
+const readNfsMaproot = async () => {
+  try {
+    const { inventory, plays, runSsh } = await loadTrueNasContext();
+    return await checkNfsMaproot(inventory, plays, runSsh);
+  } catch (error) {
+    console.error('TrueNAS NFS check failed:', error.message);
+    return { ok: false, reason: 'config' };
+  }
+};
+
+const readMounts = async () => {
+  const runner = await detectRunner();
+  if (!runner) return { ok: false, reason: 'runner' };
+  return checkMounts(
+    { host: UBUNTU_HOST, user: UBUNTU_USER, port: UBUNTU_PORT, keyFile: UBUNTU_SSH_KEY },
+    (args, input) => inRunner(runner, 'ssh', args, 60000, input)
+  );
+};
+
+const gateChecks = {
+  'truenas-user': readDavidUser,
+  'truenas-acl': readDavidAcls,
+  'nfs-maproot': readNfsMaproot,
+  mounts: readMounts,
+  ollama: () => checkLocalOllama({ host: UBUNTU_HOST })
+};
+
+for (const [route, check] of [['user', readDavidUser], ['datasets', readDavidAcls]]) {
+  app.get(`/api/truenas/david/${route}`, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await check());
+  });
+}
+
+app.get('/api/setup/gates/:id', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!SETUP_STEPS.some((step) => step.id === req.params.id)) return res.status(404).json({ error: 'Unknown setup step' });
+  const checks = await evaluateGates(req.params.id, gateChecks, { stopOnFailure: false });
+  res.json({ ok: checks.every((check) => check.ok), checks });
 });
 
 // Full prerequisite report shown on the start page.
@@ -619,12 +703,12 @@ app.get('/api/setup/preflight', async (req, res) => {
 
 // Installs Ansible: inside WSL (as root) on Windows, via pip --user elsewhere.
 app.post('/api/setup/repair', async (req, res) => {
-  if (setupRunning) return res.status(409).json({ error: `"${setupRunning}" is already running` });
+  if (setupRunning || setupStarting || setupQueue) return res.status(409).json({ error: 'Another setup action is already running' });
   const label = 'Install Ansible';
   if (IS_WINDOWS) {
     const distro = await getWslDistro();
     if (!distro || !(await probe('wsl.exe', ['-d', distro, '-e', 'true']))) {
-      return res.status(412).json({ error: 'No usable WSL distro (e.g. Ubuntu) found; see the hint in the Setup tab.' });
+      return res.status(412).json({ error: 'No usable WSL distro (e.g. Ubuntu) found; see the hint in Setup & Tests.' });
     }
     streamProcess({
       cmd: 'wsl.exe',
@@ -641,8 +725,38 @@ app.post('/api/setup/repair', async (req, res) => {
 });
 
 // Validates and starts one setup step. Returns { status, body } on refusal, null once started.
-const startSetupStep = async (step, check) => {
-  if (setupRunning) return { status: 409, body: { error: `"${setupRunning}" is already running` } };
+const startSetupStep = async (step, check, fromQueue = false) => {
+  if (setupRunning || setupStarting || (setupQueue && !fromQueue)) return { status: 409, body: { error: 'Another setup action is already running' } };
+  setupStarting = true;
+  try {
+  const gates = await evaluateGates(step.id, gateChecks, { stopOnFailure: !check });
+  const failed = gates.filter((gate) => !gate.ok);
+  if (failed.length) {
+    const message = `Quality gate "${failed[0].id}" failed (${failed[0].reason || 'check failed'}). Run the quality gate before this action in Setup & Tests, resolve the issue, then retry.`;
+    if (!check) return { status: 412, body: { error: message, code: 'QUALITY_GATE_FAILED', gates } };
+    for (const gate of failed) {
+      io.emit('command:output', { type: 'stderr', data: `Dry-run warning: quality gate "${gate.id}" failed (${gate.reason || 'check failed'}).\n` });
+    }
+  }
+
+  if (step.finalTest) {
+    setupRunning = step.id;
+    io.emit('command:start', { app: step.label, action: check ? 'dry-run' : 'test' });
+    setImmediate(async () => {
+      let success = true;
+      if (check) {
+        io.emit('command:output', { type: 'info', data: 'Dry-run: final test suite not executed.\n' });
+      } else {
+        const result = await testRunner.run();
+        success = !!result.results && result.results.stats?.unexpected === 0 && result.results.stats?.expected > 0;
+        if (!success) io.emit('command:output', { type: 'stderr', data: 'Final test suite failed or could not start. Open Setup & Tests for details.\n' });
+      }
+      setupRunning = null;
+      io.emit('setup:done', { id: step.id, success });
+      advanceSetupQueue(success);
+    });
+    return null;
+  }
 
   if (step.target === 'ubuntu') {
     const secrets = path.join(ANSIBLE_DIR, 'group_vars', 'ubuntu-server', 'local-secrets.yml');
@@ -696,11 +810,14 @@ const startSetupStep = async (step, check) => {
     label: step.label, action: check ? 'dry-run' : 'run', id: step.id
   });
   return null;
+  } finally {
+    setupStarting = false;
+  }
 };
 
 app.post('/api/setup/run-all', async (req, res) => {
   const check = !!req.body?.check;
-  const steps = SETUP_STEPS.filter((s) => !s.windowsController);
+  const steps = SETUP_STEPS.filter((s) => !s.windowsController && !s.finalTest);
   const refusal = await startSetupStep(steps[0], check);
   if (refusal) return res.status(refusal.status).json(refusal.body);
   setupQueue = { check, remaining: steps.slice(1) };

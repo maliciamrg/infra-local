@@ -67,7 +67,7 @@ For Continue on Windows, use **Setup → Configure Continue on this Windows PC**
 with dry-run first. It writes a new configuration for the Windows user running
 the manager, not necessarily the browser user, and does not overwrite a
 different existing configuration. Install Continue in IntelliJ separately.
-The Ollama card and Tests tab can check whether the manager can reach Ollama
+The Ollama card and Setup & Tests tab can check whether the manager can reach Ollama
 and whether `qwen3:8b` is installed; they do not verify Continue itself, model
 generation, or another computer's connectivity. See `ansible/README.md` for
 manual configuration and firewall guidance. Ollama HTTP is unauthenticated
@@ -86,11 +86,23 @@ and standard `awk` and `df`; NVIDIA utilization, memory, and temperature require
 `nvidia-smi`, while `lspci` can identify other GPUs without usage metrics. Missing
 metrics are shown as unavailable. Refresh manually for a new snapshot.
 
-### Tests Tab
-Run automated end-to-end tests:
+### Setup & Tests Tab
+
+Setup actions and their preceding quality gates are listed in workflow order on
+the left, with the live console on the right (stacked on smaller screens).
+Run a gate to see all checks and failures before starting its setup action.
+Each gate is independent and does not start setup. Results are snapshots, so
+setup rechecks them before applying changes. Mount checks can trigger
+automounts. Individual checks remain available below the test-suite button.
+Setup defaults to dry-run and asks for confirmation;
+**Run all steps** runs setup only, not the Playwright suite. Server-side
+quality gates still run before applicable setup steps to prevent unsafe changes.
+Check results are shown with their actions and summarized in the console.
+
+Run automated end-to-end tests independently:
 
 ```
-Run All Tests → Automated Test Suite → Visual Report
+Run All Test Suites → Automated Test Suite → Visual Report
 ```
 
 **What's Tested:**
@@ -108,7 +120,7 @@ Run All Tests → Automated Test Suite → Visual Report
 - 🎥 Video recordings on failure
 - ⏱️ Execution time per test
 
-### Console Tab
+### Console
 Real-time command output and logs:
 
 - 📌 Command start/completion messages
@@ -120,8 +132,8 @@ Real-time command output and logs:
 ## 🧪 Running Tests
 
 ### From the UI:
-1. Go to **Tests** tab
-2. Click **▶ Run All Tests**
+1. Go to **Setup & Tests** and find **Test actions**
+2. Click **▶ Run All Test Suites**
 3. Watch progress in real-time
 4. View detailed results
 5. Click **📊 View Full Report** for HTML report
@@ -129,7 +141,7 @@ Real-time command output and logs:
 Tests launched from the dashboard use the running manager and its configured
 port; they do not start a second server. Command-line tests start their own
 manager on port 3000 and require that port to be free.
-Only one dashboard-triggered run can execute at a time; the Tests tab shows
+Only one dashboard-triggered run can execute at a time; the workspace shows
 the running state and any execution error, even after switching tabs.
 
 ### From the command line:
@@ -307,8 +319,8 @@ The manager uses Docker socket access instead of SSH passwords:
 ### Run Full Test Suite
 
 ```
-1. Go to Tests tab
-2. Click "▶ Run All Tests"
+1. Go to Setup & Tests
+2. Click "▶ Run All Test Suites"
 3. Watch the progress
 4. View results immediately
 5. Click "📊 View Full Report" for detailed HTML
@@ -317,7 +329,7 @@ The manager uses Docker socket access instead of SSH passwords:
 ### Debug an Issue
 
 ```
-1. Go to Console tab
+1. Go to Setup & Tests and find the Console
 2. Try the action (Start/Stop/Restart)
 3. View real-time output
 4. Check error messages
@@ -330,7 +342,7 @@ The manager uses Docker socket access instead of SSH passwords:
 # From command line:
 docker compose -f docker/frigate/compose.yml logs -f
 
-# Or use the console tab in the web UI
+# Or use the console in Setup & Tests in the web UI
 ```
 
 ## 🚨 Troubleshooting
@@ -405,7 +417,7 @@ This home lab project is maintained for personal infrastructure.
 For issues:
 
 1. Check the **Troubleshooting** section above
-2. Review **Console** tab for error messages
+2. Review the **Console** in **Setup & Tests** for error messages
 3. Check Docker logs: `docker compose logs -f`
 4. Review test reports in `reports/index.html`
 

@@ -88,12 +88,33 @@ export host restrictions. Existing exports with Mapall configured must be
 reviewed manually before Maproot can be applied; the playbook will not clear
 Mapall. Review the dry-run, then verify the NFS Maproot columns in the
 read-only TrueNAS audit report or in the TrueNAS UI. The audit does not test
-client access or permissions. The manager's Dashboard and Tests tabs also
+client access or permissions. The manager's Dashboard and Setup & Tests tab also
 provide a read-only mapping check for the configured exports on the single
 TrueNAS host in inventory; it does not verify client access, export host
 restrictions, or filesystem permissions. Dry-run lists the intended Maproot
 values but does not predict every TrueNAS API change. Mapall conflicts are
 checked during the NFS stage, after earlier maintenance tasks may have run.
+
+The manager's Dashboard and Setup & Tests tab include read-only checks that `david`
+exists on TrueNAS and that each dataset in `datasets_to_create` has either an
+NFSv4 user ALLOW entry granting read, write and execute with file and directory
+inheritance, or POSIX access and default user entries and masks granting those
+permissions. NFSv4 DENY entries and other ACL types require manual review; the
+check does not establish effective access or inspect existing child files. It never
+creates users or changes ACLs. If a check fails, review the account and each
+dataset ACL in TrueNAS, then retry.
+
+In Setup, actual runs enforce fresh quality gates on the server for individual
+steps as well as Run all: TrueNAS user, dataset ACL and NFS mapping checks
+before Ubuntu installation; those checks plus Ubuntu mounts before Ollama;
+and those checks plus Ollama connectivity before deployment and printer setup.
+Run all executes setup steps only; start the Playwright suite separately under
+Test actions. Dry-runs report failed gates but continue; they do not prove a
+real run will pass. Use the independent quality gate button immediately before
+each setup action to inspect every check and any failed datasets before running
+the action. Results are snapshots, not permission to skip the fresh server-side
+gate. The mounts check can trigger automounts. The separate Playwright button
+does not enforce the advisory gate shown before it.
 
 The Ubuntu deployment playbook copies the Compose files to the Ubuntu host and
 seeds `/srv/frigate/config/config.yml` from its example without replacing a

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import QualityGate from './QualityGate';
 
-function Setup({ socket, onShowConsole }) {
+function Setup({ socket, onFeedback }) {
   const [steps, setSteps] = useState([]);
   const [running, setRunning] = useState(null);
   const [dryRun, setDryRun] = useState(true);
@@ -23,9 +24,10 @@ function Setup({ socket, onShowConsole }) {
     try {
       await axios.post('/api/setup/repair');
       setRunning('repair');
-      onShowConsole();
     } catch (error) {
-      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+      const text = `❌ ${error.response?.data?.error || error.message}`;
+      setMessage({ ok: false, text });
+      onFeedback({ type: 'error', text });
     }
   };
 
@@ -34,34 +36,39 @@ function Setup({ socket, onShowConsole }) {
     axios.get('/api/setup/steps').then((r) => {
       setSteps(r.data.steps);
       setRunning(r.data.running);
+    }).catch(() => {
+      const text = '❌ Could not load setup actions. Check the manager connection and reopen Setup & Tests.';
+      setMessage({ ok: false, text });
+      onFeedback({ type: 'error', text });
     });
   }, []);
 
   const runAll = async () => {
-    const list = steps.filter((s) => !s.windowsController && !s.unavailable);
+    const list = steps.filter((s) => !s.windowsController && !s.unavailable && !s.finalTest);
     const action = dryRun ? 'dry-run' : 'RUN';
-    if (!window.confirm(`${action} all steps in order, stopping at the first failure:\n${list.map((s) => `- ${s.label} (${s.target})`).join('\n')}\n\nContinue?`)) return;
+    if (!window.confirm(`${action} all steps in order, stopping at the first failure:\n${list.map((s) => `- ${s.label} (${s.target})`).join('\n')}\n\nReal runs stop at failed quality gates. Dry-runs report gate failures and continue. Continue?`)) return;
     setMessage(null);
     try {
       await axios.post('/api/setup/run-all', { check: dryRun });
       setRunning('run-all');
-      onShowConsole();
     } catch (error) {
       if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
-      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+      const text = `❌ ${error.response?.data?.error || error.message}`;
+      setMessage({ ok: false, text });
+      onFeedback({ type: 'error', text });
     }
   };
 
   useEffect(() => {
     if (!socket) return;
-    const onDone = ({ id, success }) => {
-      setRunning(null);
+    const onDone = ({ id, success, queued }) => {
+      setRunning(queued ? 'run-all' : null);
       if (id === 'repair') {
         checkPreflight();
-        setMessage({ ok: success, text: success ? '✅ Ansible installed – you can run the steps now' : '❌ Automatic repair failed – see the Console tab' });
+        setMessage({ ok: success, text: success ? '✅ Ansible installed – you can run the steps now' : '❌ Automatic repair failed – see the Console' });
         return;
       }
-      setMessage({ ok: success, text: success ? `✅ ${id} finished successfully` : `❌ ${id} failed – see the Console tab` });
+      setMessage({ ok: success, text: success ? `✅ ${id} finished successfully` : `❌ ${id} failed – see the Console` });
     };
     socket.on('setup:done', onDone);
     return () => socket.off('setup:done', onDone);
@@ -79,10 +86,11 @@ function Setup({ socket, onShowConsole }) {
     try {
       await axios.post(`/api/setup/${step.id}/run`, { check: dryRun });
       setRunning(step.id);
-      onShowConsole();
     } catch (error) {
       if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
-      setMessage({ ok: false, text: `❌ ${error.response?.data?.error || error.message}` });
+      const text = `❌ ${error.response?.data?.error || error.message}`;
+      setMessage({ ok: false, text });
+      onFeedback({ type: 'error', text });
     }
   };
 
@@ -123,9 +131,9 @@ function Setup({ socket, onShowConsole }) {
         </label>
         <button
           className="btn btn-primary"
-          disabled={!!running || !preflight?.ready || steps.length === 0}
+          disabled={!!running || !preflight?.ready || !steps.some((s) => !s.windowsController && !s.unavailable && !s.finalTest)}
           onClick={runAll}
-          title="Runs every step in order and stops at the first failure; the optional Windows Continue step is excluded"
+          title="Runs setup steps in order and stops at the first failure; tests and the optional Windows Continue step are excluded"
         >
           {dryRun ? '🧪 Dry-run all steps' : '▶ Run all steps'}
         </button>
@@ -134,7 +142,10 @@ function Setup({ socket, onShowConsole }) {
       {message && <div className={`status-badge ${message.ok ? 'running' : 'stopped'}`}>{message.text}</div>}
 
       <div className="apps-grid">
-        {steps.map((step) => (
+        {[...steps.filter((step) => !step.finalTest), ...steps.filter((step) => step.finalTest)].map((step) => (
+          <React.Fragment key={step.id}>
+          {step.gateLabel && step.gates?.length > 0 && <QualityGate step={step} onFeedback={onFeedback} />}
+          {!step.finalTest && (
           <div key={step.id} className="app-card">
             <div className="app-header">
               <span className="app-icon">{step.icon}</span>
@@ -155,23 +166,28 @@ function Setup({ socket, onShowConsole }) {
               </button>
             </div>
           </div>
+          )}
+          </React.Fragment>
         ))}
       </div>
 
-      <div className="dashboard-info">
-        <h3>💡 How it works</h3>
+      <details className="dashboard-info">
+        <summary>💡 How setup and quality gates work</summary>
         <ul>
           <li>Run steps in order: <strong>Configure TrueNAS</strong>, <strong>Install</strong>, then <strong>Deploy</strong>, then 3D printer.</li>
-          <li>Start with a dry-run, then untick the box to apply for real. <strong>Run all steps</strong> chains every step in order and stops at the first failure (the optional Windows Continue step is excluded).</li>
-          <li>Output streams live in the <strong>Console</strong> tab.</li>
+          <li>Start with a dry-run, then untick the box to apply for real. <strong>Run all steps</strong> chains setup steps in order and stops at the first failure (tests and the optional Windows Continue step are excluded).</li>
+          <li>Output streams live in the <strong>Console</strong>.</li>
           <li>Requires <code>ansible-playbook</code> on the machine running the manager (Linux/macOS/WSL) and SSH access to the hosts.</li>
           <li>Ubuntu steps need <code>ansible/group_vars/ubuntu-server/local-secrets.yml</code> (copy the <code>.example</code> file; it is git-ignored).</li>
           <li>The optional Continue step changes the Windows PC running the manager, not the browser device or Ubuntu server. It connects directly to the configured Ubuntu host on the trusted LAN.</li>
           <li>The optional Continue step configures that same manager PC, not the browser device. Install the Continue IntelliJ plugin separately; existing configurations are not overwritten.</li>
           <li>Configure TrueNAS is additive (no deletions of datasets or data) but changes the NAS: review the dry-run first. TrueNAS backup stays unavailable here.</li>
           <li>Managed NFS exports map client root to TrueNAS root:wheel. Allow only trusted clients; use the Dashboard or Tests Maproot check after reviewing changes.</li>
+          <li>After Configure TrueNAS, check david, dataset ACLs and NFS Maproot before Ubuntu setup. Ubuntu mounts gate Ollama; Ollama connectivity gates deployment and printer setup. Individual runs and Run all enforce these checks on the server.</li>
+          <li>Run the quality gate button before each action to see every check and its failures. Results are snapshots, and setup checks again before making changes.</li>
+          <li>Dry-runs report gate failures but continue. Run the Playwright suite separately under Test actions.</li>
         </ul>
-      </div>
+      </details>
     </div>
   );
 }
