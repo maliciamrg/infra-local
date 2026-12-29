@@ -7,8 +7,10 @@ while keeping their host-specific playbooks and tasks separate.
 
 - `ansible/` contains the shared inventory, playbooks, templates, and required
   Ansible collections.
-- `docker/` contains the Frigate, Ollama, and Paperless Compose projects and
+- `docker/` contains the Frigate and Paperless Compose projects and
   their example environment files.
+- Ollama runs as a native systemd service on Ubuntu, installed by
+  `ansible/playbooks/install-ollama.yml`.
 
 ## Host separation and run order
 
@@ -96,13 +98,19 @@ values but does not predict every TrueNAS API change. Mapall conflicts are
 checked during the NFS stage, after earlier maintenance tasks may have run.
 
 The manager's Dashboard and Setup & Tests tab include read-only checks that `david`
-exists on TrueNAS and that each dataset in `datasets_to_create` has either an
-NFSv4 user ALLOW entry granting read, write and execute with file and directory
-inheritance, or POSIX access and default user entries and masks granting those
-permissions. NFSv4 DENY entries and other ACL types require manual review; the
-check does not establish effective access or inspect existing child files. It never
-creates users or changes ACLs. If a check fails, review the account and each
-dataset ACL in TrueNAS, then retry.
+exists on TrueNAS and that each dataset root in `datasets_to_create` has a
+trivial POSIX ACL owned by the `david` user and its primary group, which must
+be named `david`, with `rwx` for
+owner and group and `r-x` for others. This permits other users to read and
+traverse the dataset root. The check rejects extended and default ACL entries,
+NFSv4 and other ACL types; it does not inspect special mode bits, prove share
+access or effective permissions, or inspect existing children. It never creates
+users or changes ACLs. If a check fails, review the user, group and dataset
+permissions in TrueNAS, then retry.
+For an ACL mismatch, the manager shows a quick guide to reviewing the dataset
+ACL in the TrueNAS UI. Review existing permissions before saving; do not apply
+changes recursively or replace an ACL preset without assessing the impact.
+POSIX mask changes can affect other named users and groups.
 
 In Setup, actual runs enforce fresh quality gates on the server for individual
 steps as well as Run all: TrueNAS user, dataset ACL and NFS mapping checks

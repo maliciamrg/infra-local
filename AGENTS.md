@@ -5,8 +5,8 @@ This repository contains three distinct systems:
 
 1. **Infrastructure Automation** (`ansible/`): Shared inventory and playbooks for TrueNAS,
    Ubuntu, and 3D printer using Ansible for idempotent configuration.
-2. **Application Deployment** (`docker/`): Docker Compose services for Frigate, Ollama,
-   and Paperless-ngx running on Ubuntu.
+2. **Application Deployment** (`docker/`): Docker Compose services for Frigate and
+   Paperless-ngx running on Ubuntu. Ollama runs as a native Ubuntu systemd service.
 3. **Application Manager** (`api/`, `ui/`, `tests/`): One-click web dashboard for
    managing applications, automated testing, and visual reporting.
 

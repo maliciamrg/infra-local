@@ -359,6 +359,10 @@ html, body {
 .gate-results { margin-top: 0.75rem; }
 .gate-results ul { margin: 0.5rem 0 0 1.25rem; }
 .gate-results li + li { margin-top: 0.5rem; }
+.acl-help { margin-top: 0.75rem; overflow-wrap: anywhere; }
+.acl-help ol { display: block; list-style: decimal; margin: 0.5rem 0 0 1.5rem; }
+.acl-help ol li { display: list-item; padding: 0; background: none; line-height: 1.5; }
+.acl-help ol li + li { margin-top: 0.5rem; }
 .individual-checks summary, .workspace details summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
 .workspace .app-card .app-header {
   padding: 0;

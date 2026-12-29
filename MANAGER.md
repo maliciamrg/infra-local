@@ -62,6 +62,8 @@ Each application card shows:
 The Ollama card lists the installation defaults separately from the models
 actually installed. Use **List installed models** to query the Ubuntu host over
 SSH; start Ollama and check SSH access if the list cannot be loaded.
+Ollama is installed by **1b. Install Ollama** as a native Ubuntu systemd
+service. Dashboard controls use systemd and do not manage an Ollama container.
 
 For Continue on Windows, use **Setup → Configure Continue on this Windows PC**
 with dry-run first. It writes a new configuration for the Windows user running
@@ -184,7 +186,6 @@ infra-local/
 │   └── e2e.spec.js         # E2E test suite
 ├── docker/                  # Docker Compose files
 │   ├── frigate/
-│   ├── ollama/
 │   └── paperless/
 ├── ansible/                 # Ansible playbooks
 ├── playwright.config.js     # Playwright config
@@ -219,7 +220,6 @@ NODE_ENV=production
 
 # Docker applications
 FRIGATE_CONFIG_DIR=/srv/frigate/config
-OLLAMA_DATA_DIR=/srv/ollama
 PAPERLESS_DATA_DIR=/srv/paperless
 ```
 
@@ -233,10 +233,6 @@ FRIGATE_CONFIG_DIR=/srv/frigate/config
 FRIGATE_STORAGE_DIR=/srv/frigate/storage
 FRIGATE_DOME01_USER=admin
 FRIGATE_DOME01_PASSWORD=password
-
-# docker/ollama/.env.example
-OLLAMA_HOST_PORT=11434
-OLLAMA_DATA_DIR=/srv/ollama
 
 # docker/paperless/.env.example
 PAPERLESS_DB_PASSWORD=your-secure-password

@@ -253,6 +253,9 @@ test.describe('Dashboard', () => {
     await expect(section.getByRole('alert')).toContainText('missing');
     await section.getByRole('button', { name: 'Check david dataset ACLs' }).click();
     await expect(section).toContainText('pool/data');
+    await expect(section).toContainText('Quick how-to: review dataset ACLs');
+    await expect(section).toContainText('changing ACLs or masks can affect other users and services');
+    await expect(section).toContainText('Do not replace the ACL with a preset or apply changes recursively');
     user = { ok: true, uid: 1001 };
     datasets = { ok: true, datasets: [{ name: 'pool/data', ok: true }] };
     await section.getByRole('button', { name: 'Check david user' }).click();
@@ -260,8 +263,14 @@ test.describe('Dashboard', () => {
     await page.locator('button.tab:has-text("Setup & Tests")').click();
     await page.getByText('Individual read-only checks').click();
     section = page.getByRole('region', { name: 'TrueNAS david checks' });
+    datasets = { ok: false, datasets: [{ name: 'pool/data', ok: false, reason: 'acl' }] };
+    await section.getByRole('button', { name: 'Check david dataset ACLs' }).click();
+    await expect(section).toContainText('Quick how-to: review dataset ACLs');
+    await expect(page.getByRole('log')).toContainText('Quick how-to: review dataset ACLs');
+    datasets = { ok: true, datasets: [{ name: 'pool/data', ok: true }] };
     await section.getByRole('button', { name: 'Check david dataset ACLs' }).click();
     await expect(section).toContainText('All listed dataset ACL entries match');
+    await expect(section).not.toContainText('Quick how-to: review dataset ACLs');
   });
 
   test('Setup run-all starts the server-side chain without a typed confirmation', async ({ page }) => {
@@ -494,11 +503,15 @@ test.describe('Other tabs', () => {
     await gate.getByRole('button', { name: 'Run 0 → 1 quality gate' }).click();
     await expect(gate.getByRole('alert')).toContainText('pool/data: acl');
     await expect(gate.getByRole('alert')).toContainText('TrueNAS NFS Maproot');
+    await expect(gate.getByRole('alert')).toContainText('Quick how-to: review dataset ACLs');
+    await expect(gate.getByRole('alert')).toContainText('trivial POSIX ACL owned by david:david');
     await expect(page.getByRole('log')).toContainText('pool/data: acl');
+    await expect(page.getByRole('log')).toContainText('Quick how-to: review dataset ACLs');
     expect(setupCalls).toBe(0);
     passing = true;
     await gate.getByRole('button', { name: 'Run 0 → 1 quality gate' }).click();
     await expect(gate.getByRole('status')).toContainText('All checks passed');
+    await expect(gate).not.toContainText('Quick how-to: review dataset ACLs');
     expect(gateCalls).toBe(3);
     expect(setupCalls).toBe(0);
     page.once('dialog', dialog => dialog.accept());

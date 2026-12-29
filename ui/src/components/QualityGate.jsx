@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import TrueNasAclHelp, { aclHelpSteps, hasAclMismatch } from './TrueNasAclHelp';
 
 const checks = {
   'truenas-user': {
@@ -8,7 +9,7 @@ const checks = {
   },
   'truenas-acl': {
     label: 'TrueNAS dataset ACLs',
-    failure: 'Review the listed dataset ACLs for david in TrueNAS; check the user, SSH access and permissions, then retry.'
+    failure: 'Review the listed dataset ACLs in TrueNAS; check the david user and its primary group, SSH access and permissions, then retry.'
   },
   'nfs-maproot': {
     label: 'TrueNAS NFS Maproot',
@@ -53,6 +54,9 @@ export default function QualityGate({ step, onFeedback }) {
           type: check.ok ? 'success' : 'error',
           text: `${check.ok ? '✅' : '❌'} ${info?.label || check.id}${detail ? ` (${detail})` : ''}.${check.ok ? '' : ` ${info?.failure || 'Review the check and retry.'}`}`
         });
+        if (check.id === 'truenas-acl' && hasAclMismatch(check)) {
+          onFeedback({ type: 'info', text: `Quick how-to: review dataset ACLs\n${aclHelpSteps.map((item, index) => `${index + 1}. ${item}`).join('\n')}` });
+        }
       }
     } catch (requestError) {
       const text = requestError.response?.data?.error || 'Could not run the quality gate. Check the manager connection and retry.';
@@ -75,8 +79,9 @@ export default function QualityGate({ step, onFeedback }) {
       </p>
       {step.gates.includes('truenas-acl') && (
         <p className="app-description">
-          The ACL check inspects configured dataset roots for inheritable read, write and execute entries for david.
-          It does not prove effective access or inspect existing children; NFSv4 DENY entries and other ACL types require manual review.
+          The ACL check expects trivial POSIX ACLs on configured dataset roots, owned by david:david using the user’s primary group,
+          with owner and group rwx and other r-x. Other users can read and traverse the dataset root.
+          It does not verify share access, effective permissions, existing children or special mode bits.
         </p>
       )}
       <button className="btn btn-secondary" onClick={run} disabled={running}>
@@ -94,6 +99,7 @@ export default function QualityGate({ step, onFeedback }) {
               </li>
             ))}
           </ul>
+          {result.checks.some((check) => check.id === 'truenas-acl' && hasAclMismatch(check)) && <TrueNasAclHelp />}
         </div>
       )}
     </section>

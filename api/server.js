@@ -17,6 +17,7 @@ import { createTestRunner } from './test-runner.js';
 import { checkNfsMaproot, parseMaintenanceConfig } from './nfs-maproot-check.js';
 import { checkDavidUser, checkDavidAcls } from './truenas-acl-check.js';
 import { evaluateGates, GATES_BY_STEP } from './setup-gates.js';
+import { STANDALONE_APPS, standaloneActionCommand } from './standalone-apps.js';
 
 dotenv.config();
 
@@ -39,15 +40,7 @@ const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
 
 // Docker directories on Ubuntu
 const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
-const OLLAMA_DIR = process.env.OLLAMA_DIR || '/srv/ollama';
 const PAPERLESS_DIR = process.env.PAPERLESS_DIR || '/srv/paperless';
-
-// Standalone apps (not managed by a compose project) controlled directly by name.
-// kind 'docker' = plain container, 'systemd' = native service on the Ubuntu host.
-const STANDALONE_APPS = {
-  portainer: { kind: 'docker' },
-  ollama: { kind: 'systemd' }
-};
 
 // Middleware
 app.use(cors());
@@ -179,17 +172,10 @@ app.get('/api/app/:name/credentials', async (req, res) => {
 // Start/stop/restart/logs for standalone apps (no compose project)
 app.all('/api/app/:name/:action', async (req, res, next) => {
   const { name, action } = req.params;
-  const app_ = STANDALONE_APPS[name];
-  const verbs = { start: 'start', stop: 'stop', restart: 'restart', logs: 'logs --tail 100' };
-  if (!app_ || !verbs[action]) return next();
+  const command = standaloneActionCommand(name, action);
+  if (!command) return next();
   try {
     io.emit('command:start', { app: name, action });
-    let command = `docker ${verbs[action]} ${name}`;
-    if (app_.kind === 'systemd') {
-      command = action === 'logs'
-        ? `journalctl -u ${name} -n 100 --no-pager`
-        : `systemctl ${action} ${name}`;
-    }
     const { stdout } = await executeSSHCommand(command);
     if (action === 'logs') return res.json({ logs: stdout });
     await new Promise(r => setTimeout(r, 1500));
@@ -223,7 +209,6 @@ app.post('/api/app/:name/start', async (req, res) => {
     
     const appDirs = {
       'frigate': FRIGATE_DIR,
-      'ollama': OLLAMA_DIR,
       'paperless': PAPERLESS_DIR
     };
     
@@ -252,7 +237,6 @@ app.post('/api/app/:name/stop', async (req, res) => {
     
     const appDirs = {
       'frigate': FRIGATE_DIR,
-      'ollama': OLLAMA_DIR,
       'paperless': PAPERLESS_DIR
     };
     
@@ -281,7 +265,6 @@ app.post('/api/app/:name/restart', async (req, res) => {
     
     const appDirs = {
       'frigate': FRIGATE_DIR,
-      'ollama': OLLAMA_DIR,
       'paperless': PAPERLESS_DIR
     };
     
@@ -308,7 +291,6 @@ app.get('/api/app/:name/logs', async (req, res) => {
   try {
     const appDirs = {
       'frigate': FRIGATE_DIR,
-      'ollama': OLLAMA_DIR,
       'paperless': PAPERLESS_DIR
     };
     
@@ -908,6 +890,6 @@ server.listen(PORT, () => {
   console.log(`🚀 Manager API running on http://localhost:${PORT}`);
   console.log(`📡 Connecting to Ubuntu: ${UBUNTU_USER}@${UBUNTU_HOST}:${UBUNTU_PORT}`);
   console.log(`🐳 Frigate: ${FRIGATE_DIR}`);
-  console.log(`🧠 Ollama: ${OLLAMA_DIR}`);
+  console.log('🧠 Ollama: native systemd service');
   console.log(`📄 Paperless: ${PAPERLESS_DIR}`);
 });
