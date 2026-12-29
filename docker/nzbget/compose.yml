@@ -1,0 +1,19 @@
+services:
+  nzbget:
+    image: nzbgetcom/nzbget:latest
+    container_name: nzbget
+    restart: unless-stopped
+    environment:
+      PUID: "${PUID:?Set PUID}"
+      PGID: "${PGID:?Set PGID}"
+      TZ: "${TZ:-Etc/UTC}"
+      NZBGET_USER: "${NZBGET_USER:?Set NZBGET_USER}"
+      NZBGET_PASS: "${NZBGET_PASS:?Set NZBGET_PASS}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:6789"
+    volumes:
+      - nzbget_config:/config
+      - nzbget_downloads:/downloads
+volumes:
+  nzbget_config:
+  nzbget_downloads:

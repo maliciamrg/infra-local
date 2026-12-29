@@ -1,0 +1,10 @@
+services:
+  sickchill:
+    image: sickchill/sickchill:latest
+    container_name: sickchill
+    restart: unless-stopped
+    user: "${PUID:?Set PUID}:${PGID:?Set PGID}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:8081"
+    volumes:
+      - "${SICKCHILL_DATA_DIR:?Set SICKCHILL_DATA_DIR}:/data"

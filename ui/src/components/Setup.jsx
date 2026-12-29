@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import QualityGate from './QualityGate';
+import OptionalApps from './OptionalApps';
 
-function Setup({ socket, onFeedback }) {
+function Setup({ socket, onFeedback, selectedApps, setSelectedApps }) {
   const [steps, setSteps] = useState([]);
   const [running, setRunning] = useState(null);
   const [dryRun, setDryRun] = useState(true);
   const [message, setMessage] = useState(null);
   const [preflight, setPreflight] = useState(null);
   const [preflightError, setPreflightError] = useState(false);
+  const [deployableApps, setDeployableApps] = useState([]);
+  const selected = selectedApps || [];
 
   const checkPreflight = () =>
     axios.get('/api/setup/preflight').then((r) => {
@@ -36,6 +39,12 @@ function Setup({ socket, onFeedback }) {
     axios.get('/api/setup/steps').then((r) => {
       setSteps(r.data.steps);
       setRunning(r.data.running);
+      const apps = r.data.deployableApps || [];
+      setDeployableApps(apps);
+      if (apps.length) {
+        const names = apps.map((app) => app.name);
+        setSelectedApps((current) => current === null ? names : current.filter((name) => names.includes(name)));
+      }
     }).catch(() => {
       const text = '❌ Could not load setup actions. Check the manager connection and reopen Setup & Tests.';
       setMessage({ ok: false, text });
@@ -46,10 +55,11 @@ function Setup({ socket, onFeedback }) {
   const runAll = async () => {
     const list = steps.filter((s) => !s.windowsController && !s.unavailable && !s.finalTest);
     const action = dryRun ? 'dry-run' : 'RUN';
-    if (!window.confirm(`${action} all steps in order, stopping at the first failure:\n${list.map((s) => `- ${s.label} (${s.target})`).join('\n')}\n\nReal runs stop at failed quality gates. Dry-runs report gate failures and continue. Continue?`)) return;
+    const appLabels = deployableApps.filter((app) => selected.includes(app.name)).map((app) => app.label);
+    if (!window.confirm(`${action} all steps in order, stopping at the first failure:\n${list.map((s) => `- ${s.label} (${s.target})`).join('\n')}\n\nApplications: ${appLabels.join(', ')}\n\nReal runs stop at failed quality gates. Dry-runs report gate failures and continue. Applying may recreate selected containers. Continue?`)) return;
     setMessage(null);
     try {
-      await axios.post('/api/setup/run-all', { check: dryRun });
+      await axios.post('/api/setup/run-all', { check: dryRun, apps: selected });
       setRunning('run-all');
     } catch (error) {
       if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
@@ -81,10 +91,16 @@ function Setup({ socket, onFeedback }) {
         ? 'The Windows PC running the manager (not necessarily this browser). Creates a Continue configuration if none exists; install the IntelliJ plugin separately.'
         : 'The Windows PC running the manager (not necessarily this browser). Continue configuration may be created.'
       : `Target group: ${step.target}`;
-    if (!window.confirm(`${action}: ${step.label}\n${target}\n\nContinue?`)) return;
+    const selection = step.id === 'deploy-apps'
+      ? `\nApplications: ${deployableApps.filter((app) => selected.includes(app.name)).map((app) => app.label).join(', ')}\nApplying may recreate selected containers; prepare and back up existing data first.`
+      : '';
+    if (!window.confirm(`${action}: ${step.label}\n${target}${selection}\n\nContinue?`)) return;
     setMessage(null);
     try {
-      await axios.post(`/api/setup/${step.id}/run`, { check: dryRun });
+      await axios.post(`/api/setup/${step.id}/run`, {
+        check: dryRun,
+        ...(step.id === 'deploy-apps' ? { apps: selected } : {})
+      });
       setRunning(step.id);
     } catch (error) {
       if (error.response?.data?.code === 'ANSIBLE_MISSING') checkPreflight();
@@ -131,7 +147,7 @@ function Setup({ socket, onFeedback }) {
         </label>
         <button
           className="btn btn-primary"
-          disabled={!!running || !preflight?.ready || !steps.some((s) => !s.windowsController && !s.unavailable && !s.finalTest)}
+          disabled={!!running || !preflight?.ready || !deployableApps.length || !selected.length || !steps.some((s) => !s.windowsController && !s.unavailable && !s.finalTest)}
           onClick={runAll}
           title="Runs setup steps in order and stops at the first failure; tests and the optional Windows Continue step are excluded"
         >
@@ -156,10 +172,28 @@ function Setup({ socket, onFeedback }) {
                 {step.unavailable && <p className="app-description">⚠️ {step.unavailable}</p>}
               </div>
             </div>
+            {step.id === 'deploy-apps' && (
+              <fieldset disabled={!!running}>
+                <legend>Applications to deploy</legend>
+                <p className="app-description">All are selected by default. Uncheck any you do not want. Each non-Frigate app needs a prepared project, private .env and explicit free port on Ubuntu. MQTT Explorer uses an old community image. See docker/README.md.</p>
+                {!deployableApps.length && <p role="alert">Could not load the application list. Restart the manager and reopen Setup &amp; Tests.</p>}
+                {deployableApps.map((app) => (
+                  <label key={app.name} className="checkbox-label">
+                    <input type="checkbox" checked={selected.includes(app.name)} onChange={(event) => {
+                      const checked = event.target.checked;
+                      setSelectedApps((current) => checked
+                        ? [...current, app.name]
+                        : current.filter((name) => name !== app.name));
+                    }} />
+                    {app.label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <div className="app-actions">
               <button
                 className="btn btn-start"
-                disabled={!!running || !preflight?.ready || !!step.unavailable}
+                disabled={!!running || !preflight?.ready || !!step.unavailable || (step.id === 'deploy-apps' && (!deployableApps.length || !selected.length))}
                 onClick={() => run(step)}
               >
                 {running === step.id ? '⏳ Running...' : dryRun ? '🧪 Dry-run' : '▶ Run'}
@@ -171,6 +205,7 @@ function Setup({ socket, onFeedback }) {
         ))}
       </div>
 
+      <OptionalApps />
       <details className="dashboard-info">
         <summary>💡 How setup and quality gates work</summary>
         <ul>
@@ -186,6 +221,7 @@ function Setup({ socket, onFeedback }) {
           <li>After Configure TrueNAS, check david, dataset ACLs and NFS Maproot before Ubuntu setup. Ubuntu mounts gate Ollama; Ollama connectivity gates deployment and printer setup. Individual runs and Run all enforce these checks on the server.</li>
           <li>Run the quality gate button before each action to see every check and its failures. Results are snapshots, and setup checks again before making changes.</li>
           <li>Dry-runs report gate failures but continue. Run the Playwright suite separately under Test actions.</li>
+          <li>Deploy applications and Run all use the checked application list. Prepare each selected project on Ubuntu first; validation does not guarantee deployment will succeed, and a later failure can leave earlier apps deployed.</li>
         </ul>
       </details>
     </div>

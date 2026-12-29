@@ -1,0 +1,13 @@
+services:
+  duplicati:
+    image: duplicati/duplicati:latest
+    container_name: duplicati
+    restart: unless-stopped
+    environment:
+      DUPLICATI__WEBSERVICE_PASSWORD: "${DUPLICATI_PASSWORD:?Set DUPLICATI_PASSWORD}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:8200"
+    volumes:
+      - duplicati_data:/data
+volumes:
+  duplicati_data:

@@ -1,0 +1,19 @@
+services:
+  transmission:
+    image: lscr.io/linuxserver/transmission:latest
+    container_name: transmission
+    restart: unless-stopped
+    environment:
+      PUID: "${PUID:?Set PUID}"
+      PGID: "${PGID:?Set PGID}"
+      TZ: "${TZ:-Etc/UTC}"
+      USER: "${TRANSMISSION_USER:?Set TRANSMISSION_USER}"
+      PASS: "${TRANSMISSION_PASSWORD:?Set TRANSMISSION_PASSWORD}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:9091"
+    volumes:
+      - transmission_config:/config
+      - transmission_downloads:/downloads
+volumes:
+  transmission_config:
+  transmission_downloads:

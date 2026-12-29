@@ -1,0 +1,12 @@
+---
+- name: Deploy one explicitly prepared Compose project
+  hosts: ubuntu
+  become: true
+  any_errors_fatal: true
+  vars:
+    compose_app: ""
+  tasks:
+    - name: Validate selected project
+      ansible.builtin.import_tasks: ../tasks/compose-project-preflight.yml
+    - name: Apply selected project
+      ansible.builtin.import_tasks: ../tasks/compose-project-apply.yml

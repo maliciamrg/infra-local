@@ -18,6 +18,7 @@ function App() {
   const [socket, setSocket] = useState(null);
   const [appStatus, setAppStatus] = useState({});
   const [loading, setLoading] = useState(true);
+  const [selectedApps, setSelectedApps] = useState(null);
   const consoleRef = useRef(null);
   const showFeedback = (entry) => consoleRef.current?.append(entry);
 
@@ -85,7 +86,7 @@ function App() {
               <section aria-labelledby="setup-heading">
                 <h2 id="setup-heading">Ordered setup and quality gates</h2>
                 <p className="app-description">Run each quality gate before its setup action. Tests and setup are separate actions.</p>
-                <Setup socket={socket} onFeedback={showFeedback} />
+                <Setup socket={socket} onFeedback={showFeedback} selectedApps={selectedApps} setSelectedApps={setSelectedApps} />
               </section>
               <section aria-labelledby="tests-heading">
                 <h2 id="tests-heading">Test actions</h2>

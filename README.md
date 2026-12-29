@@ -7,8 +7,10 @@ while keeping their host-specific playbooks and tasks separate.
 
 - `ansible/` contains the shared inventory, playbooks, templates, and required
   Ansible collections.
-- `docker/` contains the Frigate and Paperless Compose projects and
-  their example environment files.
+- `docker/` contains independent Compose projects and example environment
+  files. The manager deploys the checked projects in step 2; all are selected
+  by default and must be prepared first. The original Ansible site playbook
+  remains Frigate-only; see [docker/README.md](docker/README.md).
 - Ollama runs as a native systemd service on Ubuntu, installed by
   `ansible/playbooks/install-ollama.yml`.
 

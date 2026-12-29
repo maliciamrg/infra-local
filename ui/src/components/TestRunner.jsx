@@ -4,6 +4,7 @@ import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
 import NfsMaprootCheck from './NfsMaprootCheck';
 import TrueNasDavidChecks from './TrueNasDavidChecks';
+import OptionalApps from './OptionalApps';
 
 function TestRunner({ socket, onFeedback }) {
   const [running, setRunning] = useState(false);
@@ -137,6 +138,7 @@ function TestRunner({ socket, onFeedback }) {
       </div>
       <details className="individual-checks">
         <summary>Individual read-only checks</summary>
+      <OptionalApps />
       <div className="dashboard-info">
         <h3>TrueNAS user and dataset ACLs</h3>
         <TrueNasDavidChecks onFeedback={onFeedback} />

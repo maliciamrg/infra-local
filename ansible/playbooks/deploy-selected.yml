@@ -1,0 +1,80 @@
+---
+- name: Validate selected application projects before deployment
+  hosts: ubuntu
+  become: true
+  any_errors_fatal: true
+  vars_files:
+    - ../group_vars/ubuntu-server/local-secrets.yml
+  vars:
+    selected_apps_csv: ""
+    selected_apps: "{{ selected_apps_csv.split(',') }}"
+    allowed_apps:
+      - frigate
+      - jenkins
+      - dashy
+      - double-take
+      - duplicati
+      - emby
+      - firefly-iii
+      - gatus
+      - immich
+      - paperless
+      - paperless-ai
+      - thunderbird
+      - sickchill
+      - transmission
+      - nzbget
+      - filebot
+      - mqtt-explorer
+  tasks:
+    - name: Require a valid non-empty selection
+      ansible.builtin.assert:
+        that:
+          - selected_apps | length > 0
+          - selected_apps | difference(allowed_apps) | length == 0
+          - selected_apps | unique | length == selected_apps | length
+        fail_msg: Select at least one known application without duplicates.
+
+    - name: Check Frigate camera credentials before any deployment
+      when: "'frigate' in selected_apps"
+      block:
+        - name: Validate camera credentials privately
+          ansible.builtin.assert:
+            that:
+              - frigate_dome01_user | default('') | length > 0
+              - frigate_dome01_password | default('') | length > 0
+              - frigate_garage_user | default('') | length > 0
+              - frigate_garage_password | default('') | length > 0
+              - frigate_doorbell_user | default('') | length > 0
+              - frigate_doorbell_password | default('') | length > 0
+              - frigate_tapo_user | default('') | length > 0
+              - frigate_tapo_password | default('') | length > 0
+          no_log: true
+      rescue:
+        - name: Explain missing camera credentials
+          ansible.builtin.fail:
+            msg: Configure all Frigate camera credentials in local-secrets.yml before deployment.
+
+    - name: Validate every selected optional project
+      ansible.builtin.include_tasks: ../tasks/compose-project-preflight.yml
+      loop: "{{ selected_apps | difference(['frigate']) }}"
+      loop_control:
+        loop_var: compose_app
+        label: "{{ compose_app }}"
+
+- import_playbook: deploy-apps.yml
+  when: "'frigate' in selected_apps_csv.split(',')"
+
+- name: Deploy selected optional projects
+  hosts: ubuntu
+  become: true
+  any_errors_fatal: true
+  vars:
+    selected_apps_csv: ""
+  tasks:
+    - name: Apply each selected project
+      ansible.builtin.include_tasks: ../tasks/compose-project-apply.yml
+      loop: "{{ selected_apps_csv.split(',') | difference(['frigate']) }}"
+      loop_control:
+        loop_var: compose_app
+        label: "{{ compose_app }}"

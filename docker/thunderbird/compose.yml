@@ -1,0 +1,18 @@
+services:
+  thunderbird:
+    image: lscr.io/linuxserver/thunderbird:latest
+    container_name: thunderbird
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      PUID: "${PUID:?Set PUID}"
+      PGID: "${PGID:?Set PGID}"
+      TZ: "${TZ:-Etc/UTC}"
+      CUSTOM_USER: "${CUSTOM_USER:?Set CUSTOM_USER}"
+      PASSWORD: "${PASSWORD:?Set PASSWORD}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:3001"
+    volumes:
+      - thunderbird_config:/config
+volumes:
+  thunderbird_config:

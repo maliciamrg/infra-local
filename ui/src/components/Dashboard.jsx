@@ -6,10 +6,11 @@ import ContinueCheck from './ContinueCheck';
 import MountsCheck from './MountsCheck';
 import NfsMaprootCheck from './NfsMaprootCheck';
 import TrueNasDavidChecks from './TrueNasDavidChecks';
+import OptionalApps from './OptionalApps';
 
 function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
   const [executing, setExecuting] = useState(null);
-  const [host, setHost] = useState(window.location.hostname);
+  const [host, setHost] = useState('');
   const [creds, setCreds] = useState({});
 
   const toggleCredentials = async (appName) => {
@@ -47,14 +48,6 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
       description: 'Run large language models locally',
       port: '11434',
       loginNote: 'No login: open API, native service on the server. Keep it on the trusted LAN.'
-    },
-    {
-      name: 'paperless',
-      label: 'Paperless-ngx (Document Management)',
-      icon: '📄',
-      description: 'Manage and OCR your documents',
-      port: '8010',
-      credentials: true
     },
     {
       name: 'portainer',
@@ -95,6 +88,7 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
       </div>
 
       <ServerStats />
+      <OptionalApps host={host} onGoToSetup={onGoToSetup} />
       <section className="dashboard-info">
         <h3>Ubuntu network mounts</h3>
         <MountsCheck />
@@ -123,7 +117,7 @@ function Dashboard({ appStatus, onRefresh, loading, onGoToSetup }) {
               <div className={`status-badge ${appStatus[app.name] ? 'running' : 'stopped'}`}>
                 {appStatus[app.name] ? '● Running' : '● Stopped'}
               </div>
-              {appStatus[app.name] && (
+              {appStatus[app.name] && host && (
                 <a href={`${app.protocol || 'http'}://${host}:${app.port}`} target="_blank" rel="noopener noreferrer" className="app-link">
                   Open → {host}:{app.port}
                 </a>

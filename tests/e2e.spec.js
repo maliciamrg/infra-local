@@ -7,7 +7,6 @@ const BASE_URL = process.env.MANAGER_TEST_BASE_URL || 'http://localhost:3000';
 const APPS = [
   { name: 'frigate', label: 'Frigate', port: '8971', protocol: 'https', login: true },
   { name: 'ollama', label: 'Ollama', port: '11434', protocol: 'http', login: false },
-  { name: 'paperless', label: 'Paperless', port: '8010', protocol: 'http', login: true },
   { name: 'portainer', label: 'Portainer', port: '9443', protocol: 'https', login: false }
 ];
 
@@ -278,6 +277,7 @@ test.describe('Dashboard', () => {
     await page.route('**/api/setup/preflight', route => route.fulfill({ json: { ready: true, mode: 'wsl' } }));
     await page.route('**/api/setup/steps', route => route.fulfill({ json: {
       running: null,
+      deployableApps: [{ name: 'frigate', label: 'Frigate' }],
       steps: [
         { id: 'truenas-maintenance', label: '0. Configure TrueNAS', icon: 'x', description: 'Additive', target: 'truenas', mutating: true },
         { id: 'test-suite', label: 'Final test suite', icon: 'x', target: 'manager', finalTest: true }
@@ -297,7 +297,7 @@ test.describe('Dashboard', () => {
     await page.locator('button.tab:has-text("Setup")').click();
     await page.getByRole('button', { name: 'Dry-run all steps' }).click();
     await expect.poll(() => bodies.length).toBe(1);
-    expect(bodies[0]).toEqual({ check: true });
+    expect(bodies[0]).toEqual({ check: true, apps: ['frigate'] });
   });
 
   test('Ollama local check distinguishes manager connection failures', async ({ page }) => {

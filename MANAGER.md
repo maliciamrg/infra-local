@@ -2,6 +2,12 @@
 
 One-click application management, automated testing, and visual reporting for your home lab infrastructure.
 
+The **2. Deploy applications** action and **Run all steps** deploy the checked
+applications; all are selected by default. Prepare each non-Frigate project
+first as described in [`docker/README.md`](docker/README.md), review the dry-run
+and uncheck anything unwanted. The separate configuration and container checks
+are read-only and do not verify application health.
+
 ## 🎯 Features
 
 - **📊 Web Dashboard**: Beautiful, intuitive interface for managing all applications
@@ -51,13 +57,17 @@ Manage all your applications in one place:
 |-------------|----------|
 | **Frigate** 📹 | AI video surveillance • Start/Stop/Restart • Direct web access |
 | **Ollama** 🤖 | Local LLM runtime • API health checks • Model management |
-| **Paperless** 📄 | Document management • OCR • Web access |
+| **Optional apps** | Select a project, including Paperless-ngx, for read-only configuration and status checks |
 
 Each application card shows:
 - **Status Badge**: Green (Running) or Gray (Stopped)
 - **Quick Links**: Direct access to web interface
 - **Action Buttons**: Start, Restart, Stop
 - **Status Updates**: Real-time refresh of container status
+
+Optional project status checks are in **Optional Ubuntu applications**, not
+individual control cards. Select projects for deployment in step 2 of Setup;
+individual lifecycle operations are described in `docker/README.md`.
 
 The Ollama card lists the installation defaults separately from the models
 actually installed. Use **List installed models** to query the Ubuntu host over

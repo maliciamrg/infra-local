@@ -1,0 +1,97 @@
+---
+- name: Require a safe optional project name
+  ansible.builtin.assert:
+    that:
+      - compose_app is match('^[a-z][a-z0-9-]{0,40}$')
+      - compose_app not in ['frigate', 'ollama', 'portainer']
+    fail_msg: Specify an optional project name; existing services are not managed by this playbook.
+
+- name: Check that the operator prepared the project and environment
+  ansible.builtin.stat:
+    path: "/srv/{{ compose_app }}/{{ item }}"
+  loop: [compose.yml, .env]
+  register: project_files
+
+- name: Require both project files
+  ansible.builtin.assert:
+    that:
+      - project_files.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length == 2
+    fail_msg: "Prepare /srv/{{ compose_app }}/compose.yml and its private .env first; see docker/README.md."
+
+- name: Validate Compose without printing resolved secrets
+  block:
+    - name: Check Compose configuration
+      ansible.builtin.command:
+        argv: [docker, compose, -p, "infra-{{ compose_app }}", config, --quiet]
+        chdir: "/srv/{{ compose_app }}"
+      check_mode: false
+      changed_when: false
+      no_log: true
+  rescue:
+    - name: Explain configuration failure
+      ansible.builtin.fail:
+        msg: "Compose validation failed for {{ compose_app }}. Review its project and required .env values privately on Ubuntu."
+
+- name: Check that the host port is an explicit valid integer
+  ansible.builtin.shell: >-
+    awk -F= '/^APP_PORT=[0-9]+$/ { n++; p=$2 } END { exit !(n == 1 && p >= 1 && p <= 65535) }' .env
+  args:
+    chdir: "/srv/{{ compose_app }}"
+  register: explicit_port
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Require an explicit host port
+  ansible.builtin.assert:
+    that:
+      - explicit_port.rc == 0
+    fail_msg: "Set exactly one APP_PORT=<number> between 1 and 65535 in /srv/{{ compose_app }}/.env."
+
+- name: Read configured container names privately
+  ansible.builtin.command:
+    argv: [docker, compose, -p, "infra-{{ compose_app }}", config, --format, json]
+    chdir: "/srv/{{ compose_app }}"
+  register: resolved_compose
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Collect configured container names
+  ansible.builtin.set_fact:
+    compose_container_names: >-
+      {{ (resolved_compose.stdout | from_json).services.values()
+         | selectattr('container_name', 'defined')
+         | map(attribute='container_name') | list }}
+  no_log: true
+
+- name: Require the primary container to match the project name
+  ansible.builtin.assert:
+    that:
+      - compose_app in compose_container_names
+    fail_msg: "The {{ compose_app }} project must define a matching primary container."
+
+- name: Find existing explicitly named containers
+  ansible.builtin.command:
+    argv: [docker, ps, -a, --format, '{% raw %}{{.Names}}{% endraw %}']
+  register: existing_containers
+  check_mode: false
+  changed_when: false
+
+- name: Inspect existing named containers
+  ansible.builtin.command:
+    argv: [docker, inspect, --format, '{% raw %}{{ index .Config.Labels "com.docker.compose.project" }}{% endraw %}', "{{ item }}"]
+  loop: "{{ compose_container_names | intersect(existing_containers.stdout_lines) }}"
+  register: existing_projects
+  check_mode: false
+  changed_when: false
+
+- name: Refuse to adopt unrelated containers
+  ansible.builtin.assert:
+    that:
+      - item.stdout | trim == 'infra-' ~ compose_app
+    fail_msg: "Container {{ item.item }} belongs to another project; review it manually before deployment."
+  loop: "{{ existing_projects.results }}"
+  loop_control:
+    label: "{{ item.item }}"

@@ -1,0 +1,20 @@
+---
+- name: Explain dry-run limitation
+  ansible.builtin.debug:
+    msg: "Validated {{ compose_app }}; dry-run does not pull images or verify port availability, permissions, or runtime health."
+  when: ansible_check_mode
+
+- name: Apply only the selected prepared project
+  when: not ansible_check_mode
+  block:
+    - name: Start selected Compose project
+      community.docker.docker_compose_v2:
+        project_src: "/srv/{{ compose_app }}"
+        project_name: "infra-{{ compose_app }}"
+        files: [compose.yml]
+        state: present
+      no_log: true
+  rescue:
+    - name: Explain deployment failure
+      ansible.builtin.fail:
+        msg: "Deployment failed for {{ compose_app }}. Check Ubuntu Docker, image availability, port conflicts and project permissions privately."

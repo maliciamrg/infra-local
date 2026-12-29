@@ -18,6 +18,7 @@ import { checkNfsMaproot, parseMaintenanceConfig } from './nfs-maproot-check.js'
 import { checkDavidUser, checkDavidAcls } from './truenas-acl-check.js';
 import { evaluateGates, GATES_BY_STEP } from './setup-gates.js';
 import { STANDALONE_APPS, standaloneActionCommand } from './standalone-apps.js';
+import { OPTIONAL_APPS, DEPLOYABLE_APPS, optionalApp, parsePublishedPort, validDeploymentSelection } from './optional-apps.js';
 
 dotenv.config();
 
@@ -110,6 +111,47 @@ app.get('/api/health', (req, res) => {
 // Host used by the UI to build links reachable from other LAN devices
 app.get('/api/config', (req, res) => {
   res.json({ ubuntu_host: UBUNTU_HOST });
+});
+
+app.get('/api/optional-apps', (req, res) => {
+  res.json({ apps: Object.entries(OPTIONAL_APPS).map(([name, info]) => ({ name, ...info })) });
+});
+
+app.get('/api/optional-apps/:name/check', async (req, res) => {
+  const { name } = req.params;
+  const info = optionalApp(name);
+  if (!info) return res.status(404).json({ error: 'Unknown optional application.' });
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { stdout } = await executeSSHCommand(
+      `docker ps -a --filter "name=^/${name}$" --filter "label=com.docker.compose.project=infra-${name}" --format "{{.State}}"`,
+      true, 20000
+    );
+    let state = stdout.trim();
+    if (!state) {
+      const existing = await executeSSHCommand(
+        `docker ps -a --filter "name=^/${name}$" --format "{{.State}}"`,
+        true, 20000
+      );
+      state = existing.stdout.trim() ? 'name in use by another project; review before deploying' : 'not deployed';
+    }
+    let configValid = false;
+    try {
+      await executeSSHCommand(`cd /srv/${name} && docker compose -p infra-${name} config --quiet`, true, 20000);
+      configValid = true;
+    } catch {
+      // The response intentionally excludes Compose output, which can contain secrets.
+    }
+    let port = null;
+    if (state === 'running') {
+      const result = await executeSSHCommand(`docker port ${name} ${info.internalPort}/tcp`, true, 20000);
+      port = parsePublishedPort(result.stdout);
+    }
+    res.json({ state, configValid, port, protocol: info.protocol || 'http' });
+  } catch (error) {
+    console.error(`Optional application check failed for ${name}`);
+    res.status(503).json({ error: 'Could not check Ubuntu or Docker. Verify SSH access and the Docker service, then retry.' });
+  }
 });
 
 app.get('/api/ollama/models', async (req, res) => {
@@ -315,8 +357,8 @@ const SETUP_STEPS = [
     description: 'Installs Docker, NVIDIA toolkit and mounts on the Ubuntu host.', target: 'ubuntu' },
   { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama', gateLabel: '1 → 1b quality gate',
     description: 'Installs the native Ollama service (port 11434) and pulls the default models; allow several GB of disk space.', target: 'ubuntu' },
-  { id: 'deploy-apps', file: 'deploy-apps.yml', icon: '🚀', label: '2. Deploy applications', gateLabel: '1b → 2 quality gate',
-    description: 'Deploys the Frigate Compose project.', target: 'ubuntu' },
+  { id: 'deploy-apps', file: 'deploy-selected.yml', icon: '🚀', label: '2. Deploy applications', gateLabel: '1b → 2 quality gate',
+    description: 'Deploys the checked applications on Ubuntu after validating their prepared configurations.', target: 'ubuntu' },
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer', gateLabel: '2 → 3 quality gate',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'test-suite', icon: '✅', label: '4. Run final test suite', gateLabel: 'Quality gate before test suites',
@@ -337,7 +379,7 @@ const advanceSetupQueue = (success) => {
     setupQueue = null;
     return;
   }
-  startSetupStep(next, queue.check, true).then((refusal) => {
+  startSetupStep(next, queue.check, true, queue.apps).then((refusal) => {
     if (!refusal) return;
     setupQueue = null;
     io.emit('command:output', { type: 'stderr', data: `Run all stopped before "${next.id}": ${refusal.body.error}\n` });
@@ -422,7 +464,7 @@ app.get('/api/setup/steps', (req, res) => {
       ? { unavailable: 'Requires the manager on Windows with WSL, or inside WSL on the Windows PC.' }
       : {})
   }));
-  res.json({ steps, running: setupRunning || (setupStarting || setupQueue ? 'run-all' : null) });
+  res.json({ steps, deployableApps: DEPLOYABLE_APPS, running: setupRunning || (setupStarting || setupQueue ? 'run-all' : null) });
 });
 
 const run = (cmd, args, timeout = 30000, cwd, input) =>
@@ -707,8 +749,11 @@ app.post('/api/setup/repair', async (req, res) => {
 });
 
 // Validates and starts one setup step. Returns { status, body } on refusal, null once started.
-const startSetupStep = async (step, check, fromQueue = false) => {
+const startSetupStep = async (step, check, fromQueue = false, apps = null) => {
   if (setupRunning || setupStarting || (setupQueue && !fromQueue)) return { status: 409, body: { error: 'Another setup action is already running' } };
+  if (step.id === 'deploy-apps' && !validDeploymentSelection(apps)) {
+    return { status: 400, body: { error: 'Select at least one known application without duplicates before deployment.' } };
+  }
   setupStarting = true;
   try {
   const gates = await evaluateGates(step.id, gateChecks, { stopOnFailure: !check });
@@ -774,6 +819,7 @@ const startSetupStep = async (step, check, fromQueue = false) => {
   }
 
   const args = [`playbooks/${step.file}`, '-i', step.windowsController ? 'localhost,' : 'inventory/hosts.yml'];
+  if (step.id === 'deploy-apps') args.push('-e', `selected_apps_csv=${apps.join(',')}`);
   if (step.windowsController) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(UBUNTU_HOST) || ['localhost', '127.0.0.1', '0.0.0.0'].includes(UBUNTU_HOST.toLowerCase())) {
       return { status: 412, body: { error: 'Set UBUNTU_HOST to the Ubuntu server LAN address or DNS name before configuring a Windows client.' } };
@@ -799,17 +845,19 @@ const startSetupStep = async (step, check, fromQueue = false) => {
 
 app.post('/api/setup/run-all', async (req, res) => {
   const check = !!req.body?.check;
+  const apps = req.body?.apps;
+  if (!validDeploymentSelection(apps)) return res.status(400).json({ error: 'Select at least one known application without duplicates before running setup.' });
   const steps = SETUP_STEPS.filter((s) => !s.windowsController && !s.finalTest);
   const refusal = await startSetupStep(steps[0], check);
   if (refusal) return res.status(refusal.status).json(refusal.body);
-  setupQueue = { check, remaining: steps.slice(1) };
+  setupQueue = { check, apps: [...apps], remaining: steps.slice(1) };
   res.json({ started: true, steps: steps.map((s) => s.id) });
 });
 
 app.post('/api/setup/:id/run', async (req, res) => {
   const step = SETUP_STEPS.find((s) => s.id === req.params.id);
   if (!step) return res.status(404).json({ error: 'Unknown setup step' });
-  const refusal = await startSetupStep(step, !!req.body?.check);
+  const refusal = await startSetupStep(step, !!req.body?.check, false, req.body?.apps);
   if (refusal) return res.status(refusal.status).json(refusal.body);
   res.json({ started: true });
 });

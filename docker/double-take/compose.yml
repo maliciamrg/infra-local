@@ -1,0 +1,11 @@
+services:
+  double-take:
+    image: skrashevich/double-take:latest
+    container_name: double-take
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:?Set APP_PORT}:3000"
+    volumes:
+      - double_take_data:/.storage
+volumes:
+  double_take_data:

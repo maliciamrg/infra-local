@@ -1,0 +1,11 @@
+services:
+  emby:
+    image: emby/embyserver:latest
+    container_name: emby
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:8096"
+    volumes:
+      - emby_config:/config
+volumes:
+  emby_config:

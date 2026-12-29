@@ -1,0 +1,14 @@
+services:
+  mqtt-explorer:
+    image: smeagolworms4/mqtt-explorer:latest
+    container_name: mqtt-explorer
+    restart: unless-stopped
+    environment:
+      HTTP_USER: "${HTTP_USER:?Set HTTP_USER}"
+      HTTP_PASSWORD: "${HTTP_PASSWORD:?Set HTTP_PASSWORD}"
+    ports:
+      - "${APP_PORT:?Set APP_PORT}:4000"
+    volumes:
+      - mqtt_explorer_config:/mqtt-explorer/config
+volumes:
+  mqtt_explorer_config:
