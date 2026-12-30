@@ -1,3 +1,5 @@
+x-dashboard: { label: Thunderbird, icon: "✉️", protocol: https }
+
 services:
   thunderbird:
     image: lscr.io/linuxserver/thunderbird:latest

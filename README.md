@@ -9,8 +9,8 @@ while keeping their host-specific playbooks and tasks separate.
   Ansible collections.
 - `docker/` contains independent Compose projects and example environment
   files. The manager deploys the checked projects in step 2; all are selected
-  by default and must be prepared first. The original Ansible site playbook
-  remains Frigate-only; see [docker/README.md](docker/README.md).
+  by default (Frigate included) and are copied from this repository. Apps are
+  discovered from the folders; the original `deploy-apps.yml`/`site.yml` stay Frigate-only; see [docker/README.md](docker/README.md).
 - Ollama runs as a native systemd service on Ubuntu, installed by
   `ansible/playbooks/install-ollama.yml`.
 

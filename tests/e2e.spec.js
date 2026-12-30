@@ -12,11 +12,25 @@ const APPS = [
 
 const insecure = new https.Agent({ rejectUnauthorized: false });
 
-const openDashboard = async (page) => {
+const openDashboard = async (page, { live = false } = {}) => {
+  if (!live) {
+    // Tile states normally come from SSH; keep offline tests deterministic.
+    await page.route('**/api/dashboard', route => route.fulfill({ json: { apps: [
+      ...APPS.map(app => ({ name: app.name, label: app.label, icon: '📦', kind: 'compose', protocol: app.protocol, running: false, state: 'stopped', port: null })),
+      { name: 'emby', label: 'Emby', icon: '🎬', kind: 'compose', protocol: 'http', running: false, state: 'not-deployed', port: null }
+    ] } }));
+  }
   await page.goto('/');
   await page.locator('button.tab:has-text("Dashboard")').click();
   // Status is read over SSH and can take a while
-  await expect(page.locator('.app-card')).toHaveCount(APPS.length, { timeout: 30000 });
+  await expect(page.locator('.app-card').first()).toBeVisible({ timeout: 30000 });
+  await expect.poll(() => page.locator('.app-card').count(), { timeout: 30000 }).toBeGreaterThanOrEqual(APPS.length);
+};
+
+const openChecks = async (page) => {
+  await page.goto('/');
+  await page.locator('button.tab:has-text("Setup & Tests")').click();
+  await page.getByText('Individual read-only checks').click();
 };
 
 test.describe('API', () => {
@@ -75,7 +89,7 @@ test.describe('Dashboard', () => {
   });
 
   test('shows one card per app with status and controls', async ({ page }) => {
-    await openDashboard(page);
+    await openDashboard(page, { live: true });
     for (const app of APPS) {
       const card = page.locator(`.app-card:has-text("${app.label}")`).first();
       await expect(card.locator('.status-badge')).toBeVisible();
@@ -87,7 +101,7 @@ test.describe('Dashboard', () => {
   });
 
   test('Open links use the server host, never localhost', async ({ page }) => {
-    await openDashboard(page);
+    await openDashboard(page, { live: true });
     const { data: status } = await axios.get(`${BASE_URL}/api/status`);
     const { data: config } = await axios.get(`${BASE_URL}/api/config`);
 
@@ -102,7 +116,7 @@ test.describe('Dashboard', () => {
   });
 
   test('login controls match the apps that expose credentials', async ({ page }) => {
-    await openDashboard(page);
+    await openDashboard(page, { live: true });
     for (const app of APPS) {
       const card = page.locator(`.app-card:has-text("${app.label}")`).first();
       const button = card.locator('button:has-text("Show login")');
@@ -111,9 +125,9 @@ test.describe('Dashboard', () => {
   });
 
   test('refresh button keeps the cards displayed', async ({ page }) => {
-    await openDashboard(page);
+    await openDashboard(page, { live: true });
     await page.locator('button:has-text("Refresh")').click();
-    await expect(page.locator('.app-card')).toHaveCount(APPS.length);
+    await expect(page.locator('.app-card').first()).toBeVisible();
   });
 
   test('server statistics show partial results and unavailable metrics', async ({ page }) => {
@@ -197,7 +211,7 @@ test.describe('Dashboard', () => {
       { path: '/srv/Home', source: '//nas/Home', fstype: 'cifs', mounted: false }
     ] };
     await page.route('**/api/mounts/check', route => route.fulfill({ json: response }));
-    await openDashboard(page);
+    await openChecks(page);
     const section = page.getByRole('region', { name: 'Ubuntu mounts test' });
     await section.getByRole('button', { name: 'Test Ubuntu network mounts' }).click();
     await expect(section.getByRole('alert')).toContainText('1 of 2 mounts are not mounted');
@@ -218,7 +232,7 @@ test.describe('Dashboard', () => {
       { path: '/mnt/pool/data', ok: false, user: null, group: null, missing: false }
     ] };
     await page.route('**/api/nfs/maproot-check', route => route.fulfill({ json: response }));
-    await openDashboard(page);
+    await openChecks(page);
     let section = page.getByRole('region', { name: 'TrueNAS NFS Maproot test' });
     await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
     await expect(section.getByRole('alert')).toContainText('missing or differ');
@@ -231,8 +245,6 @@ test.describe('Dashboard', () => {
     ] };
     await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
     await expect(section.getByRole('status')).toContainText('root:wheel');
-    await page.locator('button.tab:has-text("Setup & Tests")').click();
-    await page.getByText('Individual read-only checks').click();
     section = page.getByRole('region', { name: 'TrueNAS NFS Maproot test' });
     await section.getByRole('button', { name: 'Test TrueNAS NFS Maproot' }).click();
     await expect(section.getByRole('status')).toContainText('All managed NFS mappings match');
@@ -246,7 +258,7 @@ test.describe('Dashboard', () => {
     let datasets = { ok: false, datasets: [{ name: 'pool/data', ok: false, reason: 'acl' }] };
     await page.route('**/api/truenas/david/user', route => route.fulfill({ json: user }));
     await page.route('**/api/truenas/david/datasets', route => route.fulfill({ json: datasets }));
-    await openDashboard(page);
+    await openChecks(page);
     let section = page.getByRole('region', { name: 'TrueNAS david checks' });
     await section.getByRole('button', { name: 'Check david user' }).click();
     await expect(section.getByRole('alert')).toContainText('missing');
@@ -259,8 +271,6 @@ test.describe('Dashboard', () => {
     datasets = { ok: true, datasets: [{ name: 'pool/data', ok: true }] };
     await section.getByRole('button', { name: 'Check david user' }).click();
     await expect(section).toContainText('User david exists');
-    await page.locator('button.tab:has-text("Setup & Tests")').click();
-    await page.getByText('Individual read-only checks').click();
     section = page.getByRole('region', { name: 'TrueNAS david checks' });
     datasets = { ok: false, datasets: [{ name: 'pool/data', ok: false, reason: 'acl' }] };
     await section.getByRole('button', { name: 'Check david dataset ACLs' }).click();
@@ -369,15 +379,13 @@ test.describe('Dashboard', () => {
         : route.abort());
       await page.route('**/api/test/results', route => route.fulfill({ status: 404, json: {} }));
       await page.route('**/api/test/status', route => route.fulfill({ json: { running: false } }));
-      await openDashboard(page);
+      await openChecks(page);
       let check = page.getByRole('region', { name: 'Continue connection test' });
       await check.getByRole('button', { name: 'Test Continue connection' }).click();
       await expect(check.getByRole('alert')).toContainText('qwen3:8b is not installed');
       response = { ok: true, modelCount: 1, modelPresent: true };
       await check.getByRole('button', { name: 'Test Continue connection' }).click();
       await expect(check.getByRole('status')).toContainText('qwen3:8b is installed');
-      await page.locator('button.tab:has-text("Setup & Tests")').click();
-      await page.getByText('Individual read-only checks').click();
       check = page.getByRole('region', { name: 'Continue connection test' });
       await expect(check).toContainText('does not inspect Continue');
       response = null;

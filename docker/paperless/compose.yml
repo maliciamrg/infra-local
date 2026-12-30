@@ -1,3 +1,5 @@
+x-dashboard: { label: Paperless-ngx, icon: "📄" }
+
 services:
   broker:
     image: docker.io/library/redis:7

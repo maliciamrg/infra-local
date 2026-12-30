@@ -3,60 +3,87 @@
   ansible.builtin.assert:
     that:
       - compose_app is match('^[a-z][a-z0-9-]{0,40}$')
-      - compose_app not in ['frigate', 'ollama', 'portainer']
+      - compose_app not in ['ollama', 'portainer']
     fail_msg: Specify an optional project name; existing services are not managed by this playbook.
 
-- name: Check that the operator prepared the project and environment
+- name: Check the project files in the repository
   ansible.builtin.stat:
-    path: "/srv/{{ compose_app }}/{{ item }}"
+    path: "{{ playbook_dir }}/../../docker/{{ compose_app }}/{{ item }}"
   loop: [compose.yml, .env]
   register: project_files
+  delegate_to: localhost
+  become: false
 
-- name: Require both project files
+# An ansible/templates/<app>.env.j2 renders the .env from vaulted variables at deployment time.
+- name: Check for a Vault-rendered environment template
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../templates/{{ compose_app }}.env.j2"
+  register: env_template
+  delegate_to: localhost
+  become: false
+
+- name: Require the project files
   ansible.builtin.assert:
     that:
-      - project_files.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length == 2
-    fail_msg: "Prepare /srv/{{ compose_app }}/compose.yml and its private .env first; see docker/README.md."
+      - project_files.results[0].stat.isreg | default(false)
+      - project_files.results[1].stat.isreg | default(false) or env_template.stat.exists
+    fail_msg: "Add docker/{{ compose_app }}/compose.yml and its .env (or ansible/templates/{{ compose_app }}.env.j2) to the repository; see docker/README.md."
 
-- name: Validate Compose without printing resolved secrets
+# Validated in a temporary directory, so a dry-run or a failed check leaves /srv untouched.
+- name: Validate the repository project on Ubuntu without printing secrets
   block:
-    - name: Check Compose configuration
+    - name: Create a private staging directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "compose-{{ compose_app }}-"
+      register: staging
+      check_mode: false
+      changed_when: false
+
+    - name: Stage the project files
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../docker/{{ compose_app }}/{{ item }}"
+        dest: "{{ staging.path }}/{{ item }}"
+        mode: "0600"
+      loop: "{{ ['compose.yml'] + ([] if env_template.stat.exists or not project_files.results[1].stat.isreg | default(false) else ['.env']) }}"
+      check_mode: false
+      changed_when: false
+      diff: false
+      no_log: true
+
+    - name: Resolve the Compose configuration
       ansible.builtin.command:
-        argv: [docker, compose, -p, "infra-{{ compose_app }}", config, --quiet]
-        chdir: "/srv/{{ compose_app }}"
+        argv: [docker, compose, -p, "infra-{{ compose_app }}", config, --format, json]
+        chdir: "{{ staging.path }}"
+      register: resolved_compose
       check_mode: false
       changed_when: false
       no_log: true
   rescue:
     - name: Explain configuration failure
       ansible.builtin.fail:
-        msg: "Compose validation failed for {{ compose_app }}. Review its project and required .env values privately on Ubuntu."
+        msg: "Compose validation failed for {{ compose_app }}. Fill in the required values in docker/{{ compose_app }}/.env (for example APP_PORT)."
+  always:
+    - name: Remove the staging directory
+      ansible.builtin.file:
+        path: "{{ staging.path }}"
+        state: absent
+      when: staging.path is defined
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: Check that the host port is an explicit valid integer
-  ansible.builtin.shell: >-
-    awk -F= '/^APP_PORT=[0-9]+$/ { n++; p=$2 } END { exit !(n == 1 && p >= 1 && p <= 65535) }' .env
-  args:
-    chdir: "/srv/{{ compose_app }}"
-  register: explicit_port
-  check_mode: false
-  changed_when: false
-  failed_when: false
-  no_log: true
-
-- name: Require an explicit host port
+- name: Require fixed host ports
   ansible.builtin.assert:
     that:
-      - explicit_port.rc == 0
-    fail_msg: "Set exactly one APP_PORT=<number> between 1 and 65535 in /srv/{{ compose_app }}/.env."
-
-- name: Read configured container names privately
-  ansible.builtin.command:
-    argv: [docker, compose, -p, "infra-{{ compose_app }}", config, --format, json]
-    chdir: "/srv/{{ compose_app }}"
-  register: resolved_compose
-  check_mode: false
-  changed_when: false
-  no_log: true
+      - published | length > 0
+      - published | select('match', '^[1-9][0-9]{0,4}$') | list | length == published | length
+    fail_msg: "Set a fixed host port for {{ compose_app }} in docker/{{ compose_app }}/.env or compose.yml."
+  vars:
+    published: >-
+      {{ (resolved_compose.stdout | from_json).services.values()
+         | selectattr('ports', 'defined') | map(attribute='ports') | flatten
+         | map(attribute='published', default='') | map('string') | list }}
 
 - name: Collect configured container names
   ansible.builtin.set_fact:

@@ -144,10 +144,18 @@ html, body {
 
 .apps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: 2rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 1rem;
   margin-bottom: 2rem;
 }
+
+.apps-grid .app-card { padding: 1rem; }
+.apps-grid .app-card .app-header { align-items: center; margin-bottom: 0.5rem; }
+.apps-grid .app-card .app-icon { font-size: 1.8rem; }
+.app-card h3 { font-size: 1.05rem; margin: 0; }
+.apps-grid .app-card .app-status { flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem; margin: 0.5rem 0; }
+.apps-grid .app-card .app-actions .btn { padding: 0.5rem 0.4rem; font-size: 0.85rem; }
+.link-button { background: none; border: none; color: var(--primary); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
 
 .app-card {
   background: white;

@@ -1,4 +1,6 @@
 # Adapted from the Immich v4.0.1 release. Review its upgrade guide before changing versions.
+x-dashboard: { label: Immich, icon: "🖼️" }
+
 services:
   immich-server:
     image: ghcr.io/immich-app/immich-server:v4.0.1

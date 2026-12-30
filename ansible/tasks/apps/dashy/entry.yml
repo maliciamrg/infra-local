@@ -1,0 +1,46 @@
+---
+# Describes one docker/<app>/compose.yml as a Dashy entry (appended to dashy_apps).
+# Publishes the first host port of the primary service, resolving ${VAR} from the project's .env.
+- name: Read the project
+  ansible.builtin.set_fact:
+    dashy_name: "{{ dashy_compose_path | dirname | basename }}"
+    dashy_compose: "{{ lookup('ansible.builtin.file', dashy_compose_path) | from_yaml }}"
+    dashy_env: "{{ dict((lookup('ansible.builtin.file', (dashy_compose_path | dirname) ~ '/.env', errors='ignore') | default('', true) | string) | regex_findall('(?m)^(\\w+)=(\\S*)\\s*$')) }}"
+
+- name: Find the primary service port
+  ansible.builtin.set_fact:
+    dashy_services: "{{ dashy_compose.services.values() | list }}"
+  no_log: true
+
+- name: Resolve the published port
+  ansible.builtin.set_fact:
+    dashy_spec: >-
+      {{ (dashy_services | selectattr('container_name', 'defined') | selectattr('container_name', 'equalto', dashy_name) | list | first
+          | default(dashy_services | first)).ports | default([]) | first | default('') }}
+  no_log: true
+
+- name: Resolve variables in the published port
+  ansible.builtin.set_fact:
+    dashy_loopback: "{{ dashy_spec is string and dashy_spec is match('^127\\.0\\.0\\.1:') }}"
+    dashy_published: >-
+      {{ dashy_spec.published | string if dashy_spec is mapping else
+         dashy_spec | string | regex_replace('^(?:\d+\.\d+\.\d+\.\d+:)?(.*):\d+(?:/\w+)?$', '\1') }}
+  no_log: true
+
+- name: Pick the port from the .env, the default or the literal value
+  ansible.builtin.set_fact:
+    dashy_port: >-
+      {{ dashy_published if dashy_published is match('^\d+$') else
+         (dashy_published | regex_findall('\$\{(\w+)') | select('in', dashy_env) | map('extract', dashy_env)
+          | select('match', '^\d+$') | list + (dashy_published | regex_findall(':-(\d+)\}'))) | first | default('') }}
+  no_log: true
+
+- name: Add the entry
+  ansible.builtin.set_fact:
+    dashy_apps: >-
+      {{ dashy_apps | default([]) + [{
+           'title': (dashy_compose['x-dashboard'] | default({})).label | default(dashy_name | replace('-', ' ') | title),
+           'icon': (dashy_compose['x-dashboard'] | default({})).icon | default('📦'),
+           'url': (dashy_compose['x-dashboard'] | default({})).protocol | default('http') ~ '://' ~ dashy_host ~ ':' ~ dashy_port
+         }] }}
+  when: dashy_port | string | length > 0 and not dashy_loopback

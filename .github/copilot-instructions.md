@@ -11,8 +11,10 @@ deployment project.
 - Keep the combined playbook order: TrueNAS backup, maintenance, audit, then
   Ubuntu install and application deployment, then 3D printer setup.
 - Keep the application Compose projects under root `docker/`, isolated by
-  service (`frigate`, `ollama`, `paperless`). Portainer is a standalone
-  container (not compose-managed) controlled by name from the dashboard.
+  service. Apps are discovered from `docker/*/compose.yml` (never hard-code an
+  app list); Frigate is a normal optional app. Ollama (native systemd) and
+  Portainer (standalone container) are not compose-managed and are controlled
+  by name from the dashboard. To add an app, use the `add-docker-app` skill.
 - Do not commit real secrets or local environment files.
 - Prefer `.env.example` patterns and placeholders over live values.
 - Avoid destructive operations against TrueNAS storage or network shares.
@@ -27,9 +29,12 @@ deployment project.
 - Keep Moonraker restricted to the configured trusted LAN; do not expose its
   API directly to the internet.
 - Validate YAML/Compose structure when editing deployment files.
+- Extra per-app deployment work goes in optional hooks
+  `ansible/tasks/apps/<app>/pre.yml` / `post.yml` (and `ansible/templates/<app>.env.j2`),
+  run by the common `compose-project-apply.yml`; do not special-case apps in playbooks.
 - Dashboard "Open" links must use the Ubuntu server host (`UBUNTU_HOST` via
-  `/api/config`), never `localhost`, and the service's real protocol (Frigate
-  and Rancher are HTTPS). Check host ports (`ss -ltn`, `docker ps`) before
+  `/api/config`), never `localhost`, and the service's real protocol (set
+  `x-dashboard.protocol` in the compose file; Frigate and Portainer are HTTPS). Check host ports (`ss -ltn`, `docker ps`) before
   assigning one; 80, 8000, 9443, 11434 and 8010 are taken. See the `managed-apps` skill.
 - Ollama runs as a native systemd service on the Ubuntu host (port 11434),
   installed by `ansible/playbooks/install-ollama.yml`;

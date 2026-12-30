@@ -92,7 +92,7 @@ function Setup({ socket, onFeedback, selectedApps, setSelectedApps }) {
         : 'The Windows PC running the manager (not necessarily this browser). Continue configuration may be created.'
       : `Target group: ${step.target}`;
     const selection = step.id === 'deploy-apps'
-      ? `\nApplications: ${deployableApps.filter((app) => selected.includes(app.name)).map((app) => app.label).join(', ')}\nApplying may recreate selected containers; prepare and back up existing data first.`
+      ? `\nApplications: ${deployableApps.filter((app) => selected.includes(app.name)).map((app) => app.label).join(', ')}\nApplying may recreate selected containers; repository compose.yml and .env replace the server copies (previous files are backed up). Back up existing data first.`
       : '';
     if (!window.confirm(`${action}: ${step.label}\n${target}${selection}\n\nContinue?`)) return;
     setMessage(null);
@@ -175,7 +175,7 @@ function Setup({ socket, onFeedback, selectedApps, setSelectedApps }) {
             {step.id === 'deploy-apps' && (
               <fieldset disabled={!!running}>
                 <legend>Applications to deploy</legend>
-                <p className="app-description">All are selected by default. Uncheck any you do not want. Each non-Frigate app needs a prepared project, private .env and explicit free port on Ubuntu. MQTT Explorer uses an old community image. See docker/README.md.</p>
+                <p className="app-description">All are selected by default. Uncheck any you do not want. Each non-Frigate app is copied from docker/&lt;app&gt;/ in the repository; fill in its .env (including a free port) first. MQTT Explorer uses an old community image. See docker/README.md.</p>
                 {!deployableApps.length && <p role="alert">Could not load the application list. Restart the manager and reopen Setup &amp; Tests.</p>}
                 {deployableApps.map((app) => (
                   <label key={app.name} className="checkbox-label">
@@ -221,7 +221,7 @@ function Setup({ socket, onFeedback, selectedApps, setSelectedApps }) {
           <li>After Configure TrueNAS, check david, dataset ACLs and NFS Maproot before Ubuntu setup. Ubuntu mounts gate Ollama; Ollama connectivity gates deployment and printer setup. Individual runs and Run all enforce these checks on the server.</li>
           <li>Run the quality gate button before each action to see every check and its failures. Results are snapshots, and setup checks again before making changes.</li>
           <li>Dry-runs report gate failures but continue. Run the Playwright suite separately under Test actions.</li>
-          <li>Deploy applications and Run all use the checked application list. Prepare each selected project on Ubuntu first; validation does not guarantee deployment will succeed, and a later failure can leave earlier apps deployed.</li>
+          <li>Deploy applications and Run all use the checked application list. Projects are copied from the repository to the server; validation does not guarantee deployment will succeed, and a later failure can leave earlier apps deployed.</li>
         </ul>
       </details>
     </div>

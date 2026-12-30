@@ -1,6 +1,20 @@
 export const STANDALONE_APPS = Object.freeze({
-  portainer: { kind: 'docker' },
-  ollama: { kind: 'systemd' }
+  portainer: {
+    kind: 'docker',
+    label: 'Portainer',
+    icon: '🐳',
+    port: 9443,
+    protocol: 'https',
+    loginNote: 'Login is the admin account you created in Portainer (not stored here).'
+  },
+  ollama: {
+    kind: 'systemd',
+    label: 'Ollama',
+    icon: '🤖',
+    port: 11434,
+    protocol: 'http',
+    loginNote: 'No login: open API, native service on the server. Keep it on the trusted LAN.'
+  }
 });
 
 export function standaloneActionCommand(name, action) {

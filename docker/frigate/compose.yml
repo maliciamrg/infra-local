@@ -1,3 +1,5 @@
+x-dashboard: { label: Frigate, icon: "📹", protocol: https }
+
 services:
   frigate:
     container_name: frigate

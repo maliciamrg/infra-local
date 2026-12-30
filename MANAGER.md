@@ -3,8 +3,8 @@
 One-click application management, automated testing, and visual reporting for your home lab infrastructure.
 
 The **2. Deploy applications** action and **Run all steps** deploy the checked
-applications; all are selected by default. Prepare each non-Frigate project
-first as described in [`docker/README.md`](docker/README.md), review the dry-run
+applications; all are selected by default. Their projects are copied
+from the repository; fill in each `.env` first as described in [`docker/README.md`](docker/README.md), review the dry-run
 and uncheck anything unwanted. The separate configuration and container checks
 are read-only and do not verify application health.
 
@@ -51,24 +51,19 @@ The script will:
 ## 📱 Web Interface
 
 ### Dashboard Tab
-Manage all your applications in one place:
+Manage all your applications in one place. The Dashboard is a compact grid of
+tiles: one per optional project found in `docker/*/compose.yml` (Frigate
+included, nothing is hard-coded), plus Ollama and Portainer.
 
-| Application | Features |
-|-------------|----------|
-| **Frigate** 📹 | AI video surveillance • Start/Stop/Restart • Direct web access |
-| **Ollama** 🤖 | Local LLM runtime • API health checks • Model management |
-| **Optional apps** | Select a project, including Paperless-ngx, for read-only configuration and status checks |
+Each tile shows:
+- **Status Badge**: Running, Stopped or Not deployed
+- **Quick Link**: Opens the app on the Ubuntu server host while it is running
+- **Action Buttons**: Start, Restart, Stop (disabled until the app is deployed)
+- **Show login**: for apps that expose generated credentials (Frigate, Paperless)
 
-Each application card shows:
-- **Status Badge**: Green (Running) or Gray (Stopped)
-- **Quick Links**: Direct access to web interface
-- **Action Buttons**: Start, Restart, Stop
-- **Status Updates**: Real-time refresh of container status
-
-Optional project status checks are in **Optional Ubuntu applications**, not
-individual control cards. Select projects for deployment in step 2 of Setup;
-individual lifecycle operations are described in `docker/README.md`.
-
+A project's label, icon and protocol come from the `x-dashboard` block at the
+top of its `compose.yml`. Tests and read-only checks live in **Setup & Tests**,
+not on the Dashboard. Select projects for deployment in step 2 of Setup.
 The Ollama card lists the installation defaults separately from the models
 actually installed. Use **List installed models** to query the Ubuntu host over
 SSH; start Ollama and check SSH access if the list cannot be loaded.

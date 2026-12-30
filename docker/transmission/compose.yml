@@ -1,3 +1,5 @@
+x-dashboard: { label: Transmission, icon: "⬇️" }
+
 services:
   transmission:
     image: lscr.io/linuxserver/transmission:latest

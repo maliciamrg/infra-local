@@ -1,3 +1,5 @@
+x-dashboard: { label: Duplicati, icon: "💾" }
+
 services:
   duplicati:
     image: duplicati/duplicati:latest
@@ -8,6 +10,13 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:8200"
     volumes:
-      - duplicati_data:/data
-volumes:
-  duplicati_data:
+      - "${DUPLICATI_CONFIG_DIR:-/srv/duplicati/data}:/data"
+      - /mnt/BigBoy/System:/Warehouse/10-System
+      - /mnt/DataSafe/Photocopie:/Warehouse/70-Photocopie
+      - /mnt/DataSafe/Photo:/Warehouse/80-Photo
+      - /mnt/Ssd1to/Home/Romain:/Warehouse/20-Romain
+      - /mnt/Ssd1to/Home/Sandrine:/Warehouse/21-Sandrine
+      - /mnt/Ssd1to/Home/Laureline:/Warehouse/22-Laureline
+      - /mnt/Ssd1to/Home/Nelly:/Warehouse/23-Nelly
+      - /mnt/Ssd1to/Home/Miya:/Warehouse/24-Miya
+

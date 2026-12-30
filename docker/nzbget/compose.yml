@@ -1,3 +1,5 @@
+x-dashboard: { label: NZBGet, icon: "📥" }
+
 services:
   nzbget:
     image: nzbgetcom/nzbget:latest

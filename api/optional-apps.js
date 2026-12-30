@@ -1,36 +1,94 @@
-export const OPTIONAL_APPS = Object.freeze({
-  jenkins: { label: 'Jenkins', internalPort: 8080 },
-  dashy: { label: 'Dashy', internalPort: 8080 },
-  'double-take': { label: 'Double Take', internalPort: 3000 },
-  duplicati: { label: 'Duplicati', internalPort: 8200 },
-  emby: { label: 'Emby', internalPort: 8096 },
-  'firefly-iii': { label: 'Firefly III', internalPort: 8080 },
-  gatus: { label: 'Gatus', internalPort: 8080 },
-  immich: { label: 'Immich', internalPort: 2283 },
-  paperless: { label: 'Paperless-ngx', internalPort: 8000 },
-  'paperless-ai': { label: 'Paperless AI', internalPort: 3000 },
-  thunderbird: { label: 'Thunderbird', internalPort: 3001, protocol: 'https' },
-  sickchill: { label: 'SickChill', internalPort: 8081 },
-  transmission: { label: 'Transmission', internalPort: 9091 },
-  nzbget: { label: 'NZBGet', internalPort: 6789 },
-  filebot: { label: 'FileBot', internalPort: 5800 },
-  'mqtt-explorer': { label: 'MQTT Explorer', internalPort: 4000 }
-});
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 
-export function optionalApp(name) {
-  return Object.hasOwn(OPTIONAL_APPS, name) ? OPTIONAL_APPS[name] : null;
+export const DOCKER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docker');
+const NAME_PATTERN = /^[a-z][a-z0-9-]{0,40}$/;
+// Managed outside the docker/ projects (see standalone-apps.js).
+const RESERVED_NAMES = new Set(['ollama', 'portainer']);
+
+function titleize(name) {
+  return name.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
-export const DEPLOYABLE_APPS = Object.freeze([
-  { name: 'frigate', label: 'Frigate' },
-  ...Object.entries(OPTIONAL_APPS).map(([name, info]) => ({ name, label: info.label }))
-]);
+// First container port of the primary service, in short or long Compose syntax.
+function primaryContainerPort(name, compose) {
+  const services = Object.values(compose?.services || {});
+  const service = services.find((item) => item?.container_name === name) || services[0];
+  const first = service?.ports?.[0];
+  if (first === undefined) return null;
+  const port = typeof first === 'object' ? Number(first.target) : Number(String(first).split('/')[0].split(':').pop());
+  return Number.isInteger(port) && port > 0 ? port : null;
+}
+
+// Every docker/<name>/compose.yml is an optional application; metadata comes from its x-dashboard block.
+export function discoverApps(dockerDir = DOCKER_DIR) {
+  let entries;
+  try {
+    entries = readdirSync(dockerDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const apps = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !NAME_PATTERN.test(entry.name) || RESERVED_NAMES.has(entry.name)) continue;
+    let compose;
+    try {
+      compose = YAML.parse(readFileSync(path.join(dockerDir, entry.name, 'compose.yml'), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!compose?.services) continue;
+    const meta = compose['x-dashboard'] || {};
+    apps.push({
+      name: entry.name,
+      label: meta.label || titleize(entry.name),
+      icon: meta.icon || '📦',
+      internalPort: primaryContainerPort(entry.name, compose),
+      protocol: meta.protocol === 'https' ? 'https' : 'http'
+    });
+  }
+  return apps.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function optionalApps() {
+  return discoverApps();
+}
+
+export function optionalApp(name) {
+  return typeof name === 'string' ? optionalApps().find((app) => app.name === name) || null : null;
+}
+
+export function deployableApps() {
+  return optionalApps().map(({ name, label }) => ({ name, label }));
+}
 
 export function validDeploymentSelection(apps) {
-  const allowed = new Set(DEPLOYABLE_APPS.map((app) => app.name));
+  const allowed = new Set(optionalApps().map((app) => app.name));
   return Array.isArray(apps) && apps.length > 0 &&
     apps.every((app) => typeof app === 'string' && allowed.has(app)) &&
     new Set(apps).size === apps.length;
+}
+
+const COMPOSE_ACTIONS = Object.freeze({
+  start: 'up -d',
+  stop: 'stop',
+  restart: 'restart',
+  logs: 'logs --tail 100'
+});
+
+// Remote command for a deployed project under /srv/<name>; null for unknown apps or actions.
+export function composeActionCommand(name, action) {
+  if (!optionalApp(name) || !Object.hasOwn(COMPOSE_ACTIONS, action)) return null;
+  return `cd /srv/${name} && docker compose -p infra-${name} ${COMPOSE_ACTIONS[action]}`;
+}
+
+// Host port published for a container port in `docker ps` Ports output.
+export function publishedPortFromPs(ports, containerPort) {
+  if (!ports || !containerPort) return null;
+  const match = String(ports).match(new RegExp(`(?:0\\.0\\.0\\.0|\\[::\\]|::):(\\d+)->${containerPort}/tcp`));
+  return match ? Number(match[1]) : null;
 }
 
 export function parsePublishedPort(output) {

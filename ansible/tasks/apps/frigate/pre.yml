@@ -1,0 +1,85 @@
+---
+# Frigate needs more than the common compose-project-apply.yml: credentials from Vault
+# (rendered into .env by the common task from templates/frigate.env.j2), a seeded config
+# and a locally built ONNX model.
+- name: Require Frigate credentials in local-secrets.yml
+  ansible.builtin.assert:
+    that:
+      - frigate_dome01_user is defined and frigate_dome01_user | length > 0
+      - frigate_dome01_password is defined and frigate_dome01_password | length > 0
+      - frigate_garage_user is defined and frigate_garage_user | length > 0
+      - frigate_garage_password is defined and frigate_garage_password | length > 0
+      - frigate_doorbell_user is defined and frigate_doorbell_user | length > 0
+      - frigate_doorbell_password is defined and frigate_doorbell_password | length > 0
+      - frigate_tapo_user is defined and frigate_tapo_user | length > 0
+      - frigate_tapo_password is defined and frigate_tapo_password | length > 0
+    fail_msg: >-
+      Add the eight frigate_* camera credential variables documented in
+      ansible/group_vars/ubuntu-server/local-secrets.example.yml to local-secrets.yml.
+      Percent-encode RTSP-reserved characters in these values.
+  no_log: true
+
+- name: Ensure Frigate directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0750"
+  loop:
+    - /srv/frigate/config
+    - /srv/frigate/config/model_cache
+    - /srv/frigate/storage
+    - /srv/frigate/model
+
+- name: Seed Frigate config without replacing a local config
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../docker/frigate/config/config.yml.example"
+    dest: /srv/frigate/config/config.yml
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0640"
+    force: false
+
+- name: Copy the ONNX model build context
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../docker/frigate/model/"
+    dest: /srv/frigate/model/
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: preserve
+
+- name: Check whether the Frigate ONNX model needs building
+  ansible.builtin.stat:
+    path: /srv/frigate/config/model_cache/yolo.onnx
+  register: frigate_onnx_model
+
+- name: Build and export the pinned YOLOv9-tiny ONNX model
+  when: (rebuild_frigate_model | default(false) | bool) or not frigate_onnx_model.stat.exists
+  vars:
+    frigate_model_image: infra-local/frigate-yolov9-t-320:1
+  block:
+    - name: Build the model image
+      ansible.builtin.command:
+        argv: [docker, build, --tag, "{{ frigate_model_image }}", --file, /srv/frigate/model/Dockerfile, /srv/frigate/model]
+
+    - name: Export the ONNX model to Frigate's model cache
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --volume
+          - /srv/frigate/config/model_cache:/output
+          - "{{ frigate_model_image }}"
+          - /bin/cp
+          - /model/yolo.onnx
+          - /output/yolo.onnx
+
+    - name: Set ONNX model ownership and permissions
+      ansible.builtin.file:
+        path: /srv/frigate/config/model_cache/yolo.onnx
+        state: file
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0640"

@@ -32,7 +32,7 @@ export default function OptionalApps({ host, onGoToSetup }) {
   return (
     <section className="dashboard-info">
       <h3>Optional Ubuntu applications</h3>
-      <p>Check prepared Ubuntu projects here. To deploy them, select the applications in step 2 of Setup &amp; Tests. Prepare each project using <code>docker/README.md</code>, choose a free host port and review its security requirements. Frigate has its own dashboard card.</p>
+      <p>Check deployed Ubuntu projects here. To deploy them, select the applications in step 2 of Setup &amp; Tests. First fill in each project's <code>.env</code> in the repository and review <code>docker/README.md</code>.</p>
       <label>
         Application{' '}
         <select value={name} disabled={busy} onChange={(event) => { setName(event.target.value); setResult(null); setError(''); }}>

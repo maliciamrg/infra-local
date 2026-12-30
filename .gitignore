@@ -2,7 +2,6 @@
 /reports/
 /snapshots/
 /ansible/inventory/hosts.yml
-.env
 *.key
 *.pem
 *.secret

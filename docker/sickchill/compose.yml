@@ -1,3 +1,5 @@
+x-dashboard: { label: SickChill, icon: "📺" }
+
 services:
   sickchill:
     image: sickchill/sickchill:latest
@@ -7,4 +9,7 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:8081"
     volumes:
-      - "${SICKCHILL_DATA_DIR:?Set SICKCHILL_DATA_DIR}:/data"
+      - "${SICKCHILL_DATA_DIR:?Set SICKCHILL_DATA_DIR}:/config"
+      - '/mnt/BigBoy/VideoClub/00-Tmp:/downloads'
+      - '/mnt/BigBoy/VideoClub/30-Series:/tv'
+      - '/mnt/BigBoy/VideoClub/40-Anime:/anime'

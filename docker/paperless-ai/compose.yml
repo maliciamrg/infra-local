@@ -1,3 +1,5 @@
+x-dashboard: { label: Paperless AI, icon: "🧠" }
+
 services:
   paperless-ai:
     image: clusterzx/paperless-ai:latest
@@ -11,8 +13,6 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:3000"
     volumes:
-      - paperless_ai_data:/app/data
+      - /srv/paperless-ai/data:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
-volumes:
-  paperless_ai_data:

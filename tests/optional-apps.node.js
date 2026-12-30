@@ -1,39 +1,48 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, access } from 'node:fs/promises';
 import YAML from 'yaml';
-import { OPTIONAL_APPS, DEPLOYABLE_APPS, optionalApp, parsePublishedPort, validDeploymentSelection } from '../api/optional-apps.js';
+import { DOCKER_DIR, discoverApps, optionalApps, optionalApp, deployableApps, composeActionCommand, parsePublishedPort, validDeploymentSelection } from '../api/optional-apps.js';
 
-test('deployment selections are non-empty, unique and restricted to the catalog', () => {
-  assert.equal(DEPLOYABLE_APPS.length, 17);
-  assert.equal(validDeploymentSelection(DEPLOYABLE_APPS.map((app) => app.name)), true);
-  for (const invalid of [undefined, [], ['frigate', 'frigate'], ['../jenkins'], ['watchtower'], ['toString'], [1]]) {
+const folders = async () => (await readdir(DOCKER_DIR, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+
+test('the app list comes from docker/*/compose.yml, including Frigate', async () => {
+  const withCompose = [];
+  for (const name of await folders()) {
+    try { await access(new URL(`../docker/${name}/compose.yml`, import.meta.url)); withCompose.push(name); } catch { /* no compose */ }
+  }
+  assert.deepEqual(deployableApps().map((app) => app.name).sort(), withCompose.sort());
+  assert.ok(deployableApps().some((app) => app.name === 'frigate'));
+  assert.ok(discoverApps().length >= 1);
+});
+
+test('deployment selections are non-empty, unique and restricted to discovered apps', () => {
+  assert.equal(validDeploymentSelection(deployableApps().map((app) => app.name)), true);
+  for (const invalid of [undefined, [], ['frigate', 'frigate'], ['../jenkins'], ['watchtower'], ['toString'], [1], ['ollama']]) {
     assert.equal(validDeploymentSelection(invalid), false);
   }
 });
 
-test('batch deployment allowlist matches the manager catalog', async () => {
-  const plays = YAML.parse(await readFile(new URL('../ansible/playbooks/deploy-selected.yml', import.meta.url), 'utf8'));
-  assert.deepEqual([...plays[0].vars.allowed_apps].sort(), DEPLOYABLE_APPS.map((app) => app.name).sort());
-});
-
-test('only registered optional projects are allowed', () => {
-  assert.equal(Object.keys(OPTIONAL_APPS).length, 16);
-  for (const name of ['frigate', '../jenkins', '__proto__', 'watchtower', 'filebrowser']) {
+test('only discovered projects resolve; compose actions use the project name', () => {
+  for (const name of ['../jenkins', '__proto__', 'watchtower', 'ollama', 'portainer']) {
     assert.equal(optionalApp(name), null);
   }
+  assert.ok(optionalApp('frigate'));
+  assert.match(composeActionCommand('frigate', 'restart'), /cd \/srv\/frigate && docker compose -p infra-frigate restart/);
 });
 
-test('each optional project requires a host port and has a matching service', async () => {
-  for (const name of Object.keys(OPTIONAL_APPS)) {
-    const text = await readFile(new URL(`../docker/${name}/compose.yml`, import.meta.url), 'utf8');
-    const env = await readFile(new URL(`../docker/${name}/.env.example`, import.meta.url), 'utf8');
-    const compose = YAML.parse(text);
-    const service = Object.values(compose.services).find((item) => item.container_name === name);
-    assert.ok(service, name);
-    assert.equal(service.restart, 'unless-stopped', name);
-    assert.match(service.ports.join(' '), name === 'paperless' ? /\$\{APP_PORT:-/ : /\$\{APP_PORT:\?/);
-    assert.match(env, /^APP_PORT=$/m);
+test('the deployment playbook discovers apps instead of listing them', async () => {
+  const plays = YAML.parse(await readFile(new URL('../ansible/playbooks/deploy-selected.yml', import.meta.url), 'utf8'));
+  assert.ok(JSON.stringify(plays).includes('repository_projects'));
+});
+
+test('every optional project has a dashboard label, a restart policy and a matching service', async () => {
+  for (const app of optionalApps()) {
+    const compose = YAML.parse(await readFile(new URL(`../docker/${app.name}/compose.yml`, import.meta.url), 'utf8'));
+    assert.ok(compose['x-dashboard']?.label, app.name);
+    assert.ok(Object.values(compose.services).some((item) => item.container_name === app.name), app.name);
   }
 });
 

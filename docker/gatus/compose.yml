@@ -1,3 +1,5 @@
+x-dashboard: { label: Gatus, icon: "🩺" }
+
 services:
   gatus:
     image: twinproduction/gatus:latest
@@ -7,6 +9,5 @@ services:
       - "${APP_PORT:?Set APP_PORT}:8080"
     volumes:
       - "${GATUS_CONFIG_DIR:?Set GATUS_CONFIG_DIR}:/config:ro"
-      - gatus_data:/data
-volumes:
-  gatus_data:
+      - /srv/gatus/ssl:/ssl:ro
+

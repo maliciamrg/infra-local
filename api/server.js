@@ -18,7 +18,7 @@ import { checkNfsMaproot, parseMaintenanceConfig } from './nfs-maproot-check.js'
 import { checkDavidUser, checkDavidAcls } from './truenas-acl-check.js';
 import { evaluateGates, GATES_BY_STEP } from './setup-gates.js';
 import { STANDALONE_APPS, standaloneActionCommand } from './standalone-apps.js';
-import { OPTIONAL_APPS, DEPLOYABLE_APPS, optionalApp, parsePublishedPort, validDeploymentSelection } from './optional-apps.js';
+import { optionalApps, deployableApps, optionalApp, composeActionCommand, publishedPortFromPs, validDeploymentSelection } from './optional-apps.js';
 
 dotenv.config();
 
@@ -40,7 +40,6 @@ const UBUNTU_SSH_KEY = process.env.UBUNTU_SSH_KEY || '~/.ssh/id_ed25519_lab';
 const UBUNTU_PORT = process.env.UBUNTU_PORT || 22;
 
 // Docker directories on Ubuntu
-const FRIGATE_DIR = process.env.FRIGATE_DIR || '/srv/frigate';
 const PAPERLESS_DIR = process.env.PAPERLESS_DIR || '/srv/paperless';
 
 // Middleware
@@ -114,7 +113,51 @@ app.get('/api/config', (req, res) => {
 });
 
 app.get('/api/optional-apps', (req, res) => {
-  res.json({ apps: Object.entries(OPTIONAL_APPS).map(([name, info]) => ({ name, ...info })) });
+  res.json({ apps: optionalApps() });
+});
+
+// Every managed app as a dashboard tile: optional docker/ projects plus Portainer and Ollama.
+// One SSH round trip lists all containers; Ollama is a native systemd service.
+const collectAppStates = async () => {
+  const { stdout } = await executeSSHCommand(
+    `docker ps -a --format '{{.Names}}|{{.State}}|{{.Ports}}'; echo '---'; systemctl is-active ollama || true`,
+    true, 20000
+  );
+  const [containerText, serviceText = ''] = stdout.split('\n---\n');
+  const containers = new Map(containerText.split('\n').filter(Boolean).map((line) => {
+    const [name, state, ...ports] = line.split('|');
+    return [name, { state, ports: ports.join('|') }];
+  }));
+  const tile = (base, container, port) => {
+    const running = container?.state === 'running';
+    return { ...base, running, state: running ? 'running' : container ? 'stopped' : 'not-deployed', port: running ? port : null };
+  };
+  const standalone = Object.entries(STANDALONE_APPS).map(([name, info]) => {
+    const base = { name, label: info.label, icon: info.icon, kind: info.kind, protocol: info.protocol, loginNote: info.loginNote };
+    if (info.kind === 'systemd') {
+      const state = serviceText.trim() === 'active' ? 'running' : 'stopped';
+      return { ...base, running: state === 'running', state, port: state === 'running' ? info.port : null };
+    }
+    return tile(base, containers.get(name), info.port);
+  });
+  const compose = optionalApps().map((info) => {
+    const container = containers.get(info.name);
+    return tile(
+      { name: info.name, label: info.label, icon: info.icon, kind: 'compose', protocol: info.protocol },
+      container, publishedPortFromPs(container?.ports, info.internalPort)
+    );
+  });
+  return [...compose, ...standalone];
+};
+
+app.get('/api/dashboard', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ apps: await collectAppStates() });
+  } catch (error) {
+    console.error('Could not read application states:', error.message);
+    res.status(503).json({ error: 'Could not check Ubuntu or Docker. Verify SSH access and the Docker service, then retry.' });
+  }
 });
 
 app.get('/api/optional-apps/:name/check', async (req, res) => {
@@ -231,118 +274,32 @@ app.all('/api/app/:name/:action', async (req, res, next) => {
   }
 });
 
-// Get application status
+// Get application status (true when running)
 app.get('/api/status', async (req, res) => {
   try {
-    const names = ['frigate', 'ollama', 'paperless', 'portainer'];
-    const results = await Promise.all(names.map((n) => checkContainerStatus(n)));
-    const status = Object.fromEntries(names.map((n, i) => [n, results[i]]));
-    res.json(status);
+    const states = await collectAppStates();
+    res.json(Object.fromEntries(states.map((item) => [item.name, item.running])));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Start application on Ubuntu
-app.post('/api/app/:name/start', async (req, res) => {
-  const { name } = req.params;
+// Start/stop/restart/logs for optional projects deployed under /srv/<name>
+app.all('/api/app/:name/:action', async (req, res) => {
+  const { name, action } = req.params;
+  const command = composeActionCommand(name, action);
+  if (!command) return res.status(404).json({ error: `Application ${name} not found` });
   try {
-    io.emit('command:start', { app: name });
-    
-    const appDirs = {
-      'frigate': FRIGATE_DIR,
-      'paperless': PAPERLESS_DIR
-    };
-    
-    const appDir = appDirs[name];
-    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
-    
-    const command = `cd ${appDir} && docker compose up -d`;
-    await executeSSHCommand(command);
-    
-    await new Promise(r => setTimeout(r, 2000));
-    const running = await checkContainerStatus(name);
-    
-    io.emit('command:complete', { app: name, success: running });
-    res.json({ success: true, running });
-  } catch (error) {
-    io.emit('command:error', { app: name, error: error.message });
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Stop application on Ubuntu
-app.post('/api/app/:name/stop', async (req, res) => {
-  const { name } = req.params;
-  try {
-    io.emit('command:start', { app: name, action: 'stop' });
-    
-    const appDirs = {
-      'frigate': FRIGATE_DIR,
-      'paperless': PAPERLESS_DIR
-    };
-    
-    const appDir = appDirs[name];
-    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
-    
-    const command = `cd ${appDir} && docker compose down`;
-    await executeSSHCommand(command);
-    
-    await new Promise(r => setTimeout(r, 1000));
-    const running = await checkContainerStatus(name);
-    
-    io.emit('command:complete', { app: name, action: 'stop', success: !running });
-    res.json({ success: true, running: false });
-  } catch (error) {
-    io.emit('command:error', { app: name, error: error.message });
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Restart application on Ubuntu
-app.post('/api/app/:name/restart', async (req, res) => {
-  const { name } = req.params;
-  try {
-    io.emit('command:start', { app: name, action: 'restart' });
-    
-    const appDirs = {
-      'frigate': FRIGATE_DIR,
-      'paperless': PAPERLESS_DIR
-    };
-    
-    const appDir = appDirs[name];
-    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
-    
-    const command = `cd ${appDir} && docker compose restart`;
-    await executeSSHCommand(command);
-    
-    await new Promise(r => setTimeout(r, 2000));
-    const running = await checkContainerStatus(name);
-    
-    io.emit('command:complete', { app: name, action: 'restart', success: running });
-    res.json({ success: true, running });
-  } catch (error) {
-    io.emit('command:error', { app: name, error: error.message });
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// View logs from Ubuntu
-app.get('/api/app/:name/logs', async (req, res) => {
-  const { name } = req.params;
-  try {
-    const appDirs = {
-      'frigate': FRIGATE_DIR,
-      'paperless': PAPERLESS_DIR
-    };
-    
-    const appDir = appDirs[name];
-    if (!appDir) return res.status(404).json({ error: `Application ${name} not found` });
-    
-    const command = `cd ${appDir} && docker compose logs --tail 100`;
+    io.emit('command:start', { app: name, action });
     const { stdout } = await executeSSHCommand(command);
-    res.json({ logs: stdout });
+    if (action === 'logs') return res.json({ logs: stdout });
+    await new Promise(r => setTimeout(r, 2000));
+    const running = await checkContainerStatus(name);
+    const success = action === 'stop' ? !running : running;
+    io.emit('command:complete', { app: name, action, success });
+    res.json({ success: true, running });
   } catch (error) {
+    io.emit('command:error', { app: name, error: error.message });
     res.status(500).json({ error: error.message });
   }
 });
@@ -358,7 +315,7 @@ const SETUP_STEPS = [
   { id: 'install-ollama', file: 'install-ollama.yml', icon: '🤖', label: '1b. Install Ollama', gateLabel: '1 → 1b quality gate',
     description: 'Installs the native Ollama service (port 11434) and pulls the default models; allow several GB of disk space.', target: 'ubuntu' },
   { id: 'deploy-apps', file: 'deploy-selected.yml', icon: '🚀', label: '2. Deploy applications', gateLabel: '1b → 2 quality gate',
-    description: 'Deploys the checked applications on Ubuntu after validating their prepared configurations.', target: 'ubuntu' },
+    description: 'Deploys the checked applications on Ubuntu after copying their projects from the repository.', target: 'ubuntu' },
   { id: '3d-printer', file: '3d-printer.yml', icon: '🖨️', label: '3. Set up 3D printer', gateLabel: '2 → 3 quality gate',
     description: 'Installs Klipper, Moonraker and Mainsail. Needs a valid printer.cfg.', target: '3d_printer' },
   { id: 'test-suite', icon: '✅', label: '4. Run final test suite', gateLabel: 'Quality gate before test suites',
@@ -464,7 +421,7 @@ app.get('/api/setup/steps', (req, res) => {
       ? { unavailable: 'Requires the manager on Windows with WSL, or inside WSL on the Windows PC.' }
       : {})
   }));
-  res.json({ steps, deployableApps: DEPLOYABLE_APPS, running: setupRunning || (setupStarting || setupQueue ? 'run-all' : null) });
+  res.json({ steps, deployableApps: deployableApps(), running: setupRunning || (setupStarting || setupQueue ? 'run-all' : null) });
 });
 
 const run = (cmd, args, timeout = 30000, cwd, input) =>
@@ -937,7 +894,6 @@ app.get('*', (req, res) => {
 server.listen(PORT, () => {
   console.log(`🚀 Manager API running on http://localhost:${PORT}`);
   console.log(`📡 Connecting to Ubuntu: ${UBUNTU_USER}@${UBUNTU_HOST}:${UBUNTU_PORT}`);
-  console.log(`🐳 Frigate: ${FRIGATE_DIR}`);
   console.log('🧠 Ollama: native systemd service');
   console.log(`📄 Paperless: ${PAPERLESS_DIR}`);
 });

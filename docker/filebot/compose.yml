@@ -1,13 +1,13 @@
+x-dashboard: { label: FileBot, icon: "🗂️" }
+
 services:
   filebot:
-    image: jlesage/filebot:latest
+    image: maliciamrg/filebot-node-479
     container_name: filebot
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${APP_PORT:?Set APP_PORT}:5800"
+      - '5452:5452'
     volumes:
-      - filebot_config:/config
-      - filebot_storage:/storage
-volumes:
-  filebot_config:
-  filebot_storage:
+      - /srv/filebot/config:/config
+      - /srv/filebot/data:/data
+      - /mnt/BigBoy/Videoclub:/VideoClub

@@ -1,0 +1,43 @@
+---
+# Generates Dashy's user-data/conf.yml (the file name Dashy reads) with every server and
+# application entry point. Applications come from the docker/ directory, never a fixed list.
+- name: Discover the Compose projects in the repository
+  ansible.builtin.find:
+    paths: "{{ playbook_dir }}/../../docker"
+    patterns: compose.yml
+    recurse: true
+  register: dashy_projects
+  delegate_to: localhost
+  become: false
+
+- name: Resolve host names and the Dashy config directory
+  ansible.builtin.set_fact:
+    dashy_host: "{{ ansible_host | default(inventory_hostname) }}"
+    dashy_truenas_host: "{{ hostvars[groups['truenas'][0]].ansible_host | default(groups['truenas'][0]) if groups['truenas'] | default([]) | length > 0 else '' }}"
+    dashy_conf_dir: >-
+      {{ ((lookup('ansible.builtin.file', playbook_dir ~ '/../../docker/dashy/.env', errors='ignore') | default('', true) | string
+          | regex_findall('(?m)^DASHY_CONFIG_DIR=(\S+)')) + ['/srv/dashy/user-data']) | first }}
+
+- name: Describe each project
+  ansible.builtin.include_tasks: entry.yml
+  loop: "{{ dashy_projects.files | map(attribute='path') | sort | list }}"
+  loop_control:
+    loop_var: dashy_compose_path
+    label: "{{ dashy_compose_path | dirname | basename }}"
+
+- name: Ensure the Dashy config directory exists
+  ansible.builtin.file:
+    path: "{{ dashy_conf_dir }}"
+    state: directory
+    owner: "{{ ansible_user | default(omit) }}"
+    group: "{{ ansible_user | default(omit) }}"
+    mode: "0755"
+
+- name: Write the Dashy configuration
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../templates/dashy-conf.yml.j2"
+    dest: "{{ dashy_conf_dir }}/conf.yml"
+    owner: "{{ ansible_user | default(omit) }}"
+    group: "{{ ansible_user | default(omit) }}"
+    mode: "0644"
+    backup: true

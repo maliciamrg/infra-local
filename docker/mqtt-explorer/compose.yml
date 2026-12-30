@@ -1,3 +1,5 @@
+x-dashboard: { label: MQTT Explorer, icon: "📡" }
+
 services:
   mqtt-explorer:
     image: smeagolworms4/mqtt-explorer:latest
@@ -9,6 +11,6 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:4000"
     volumes:
-      - mqtt_explorer_config:/mqtt-explorer/config
-volumes:
-  mqtt_explorer_config:
+      - /srv/mqtt-explorer/config:/mqtt-explorer/config
+      - /srv/mqtt-explorer/data:/mqtt-explorer/data
+      - /srv/mqtt-explorer/log:/mqtt-explorer/log

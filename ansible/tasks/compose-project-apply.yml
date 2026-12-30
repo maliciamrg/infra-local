@@ -6,7 +6,62 @@
 
 - name: Apply only the selected prepared project
   when: not ansible_check_mode
+  vars:
+    app_hooks_dir: "{{ playbook_dir }}/../tasks/apps/{{ compose_app }}"
   block:
+    - name: Look for optional pre/post tasks and a Vault-rendered environment
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop:
+        - { key: pre, path: "{{ app_hooks_dir }}/pre.yml" }
+        - { key: post, path: "{{ app_hooks_dir }}/post.yml" }
+        - { key: env, path: "{{ playbook_dir }}/../templates/{{ compose_app }}.env.j2" }
+      loop_control:
+        label: "{{ item.key }}"
+      register: app_extras
+      delegate_to: localhost
+      become: false
+
+    - name: Record which optional extras exist
+      ansible.builtin.set_fact:
+        app_has_pre: "{{ app_extras.results[0].stat.exists }}"
+        app_has_post: "{{ app_extras.results[1].stat.exists }}"
+        app_has_env_template: "{{ app_extras.results[2].stat.exists }}"
+
+    - name: Ensure the project directory exists
+      ansible.builtin.file:
+        path: "/srv/{{ compose_app }}"
+        state: directory
+
+    # docker/<app>/ stays generic; app-specific work lives in ansible/tasks/apps/<app>/pre.yml.
+    - name: Run the application's pre-deployment tasks
+      ansible.builtin.include_tasks: "{{ app_hooks_dir }}/pre.yml"
+      when: app_has_pre
+
+    - name: Copy the project from the repository, keeping a backup of changed files
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../docker/{{ compose_app }}/{{ item.name }}"
+        dest: "/srv/{{ compose_app }}/{{ item.name }}"
+        owner: "{{ ansible_user | default(omit) }}"
+        group: "{{ ansible_user | default(omit) }}"
+        mode: "{{ item.mode }}"
+        backup: true
+      loop: "{{ [{'name': 'compose.yml', 'mode': '0640'}] + ([] if app_has_env_template else [{'name': '.env', 'mode': '0600'}]) }}"
+      diff: false
+      no_log: true
+
+    - name: Render the environment from Vault variables
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../templates/{{ compose_app }}.env.j2"
+        dest: "/srv/{{ compose_app }}/.env"
+        owner: "{{ ansible_user | default(omit) }}"
+        group: "{{ ansible_user | default(omit) }}"
+        mode: "0600"
+        backup: true
+      when: app_has_env_template
+      diff: false
+      no_log: true
+
     - name: Start selected Compose project
       community.docker.docker_compose_v2:
         project_src: "/srv/{{ compose_app }}"
@@ -14,7 +69,11 @@
         files: [compose.yml]
         state: present
       no_log: true
+
+    - name: Run the application's post-deployment tasks
+      ansible.builtin.include_tasks: "{{ app_hooks_dir }}/post.yml"
+      when: app_has_post
   rescue:
     - name: Explain deployment failure
       ansible.builtin.fail:
-        msg: "Deployment failed for {{ compose_app }}. Check Ubuntu Docker, image availability, port conflicts and project permissions privately."
+        msg: "Deployment failed for {{ compose_app }} at '{{ ansible_failed_task.name | default('unknown task') }}'. Check Ubuntu Docker, image availability, port conflicts and project permissions privately."

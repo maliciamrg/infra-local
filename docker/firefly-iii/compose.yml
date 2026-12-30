@@ -1,3 +1,5 @@
+x-dashboard: { label: Firefly III, icon: "💶" }
+
 services:
   firefly-iii:
     image: fireflyiii/core:latest

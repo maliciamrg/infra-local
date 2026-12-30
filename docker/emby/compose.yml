@@ -1,3 +1,5 @@
+x-dashboard: { label: Emby, icon: "🎬" }
+
 services:
   emby:
     image: emby/embyserver:latest
@@ -6,6 +8,6 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:8096"
     volumes:
-      - emby_config:/config
-volumes:
-  emby_config:
+      - '/srv/emby/config:/config'
+      - '/srv/emby/cache:/cache'
+      - '/mnt/BigBoy/Videoclub:/media'

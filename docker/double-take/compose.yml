@@ -1,3 +1,5 @@
+x-dashboard: { label: Double Take, icon: "🧑" }
+
 services:
   double-take:
     image: skrashevich/double-take:latest

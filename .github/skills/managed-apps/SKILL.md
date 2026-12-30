@@ -1,33 +1,31 @@
 ---
 name: managed-apps
-description: Add, change or debug a Docker application managed by the Home Lab Manager dashboard (Frigate, Ollama, Paperless, Portainer). Use when adding a service card, fixing an "Open" link, choosing host ports, showing first-login credentials, or checking status/start/stop behavior.
+description: Debug or change standalone dashboard apps (Ollama, Portainer) and tile behavior. For new compose apps use add-docker-app instead (apps are auto-discovered from docker/*). Use when adding a service card, fixing an "Open" link, choosing host ports, showing first-login credentials, or checking status/start/stop behavior.
 ---
 
 # Managed apps
 
-Each app needs three aligned pieces:
+Compose apps are auto-discovered from `docker/*/compose.yml` (see the
+`add-docker-app` skill); do not add them to `api/server.js` or the UI by hand.
 
-1. `docker/<app>/compose.yml` (+ `.env.example`), container name == app name.
-   Deployed on the Ubuntu host in `/srv/<app>/compose.yml`.
-2. `api/server.js`: add `<APP>_DIR` constant, an entry in `/api/status`
-   (`checkContainerStatus('<name>')`) and in every `appDirs` map
-   (start, stop, restart, logs).
-3. `ui/src/components/Dashboard.jsx`: entry in `apps` with `name`, `label`,
-   `icon`, `description`, `port`, `protocol: 'https'` when needed, and
-   `credentials: true` to show a "Show login" button.
+- `api/optional-apps.js`: discovery, `x-dashboard` metadata, generic
+  start/stop/restart/logs via `composeActionCommand` (`/srv/<app>`, project `infra-<app>`).
+- `api/server.js`: `/api/dashboard` builds the tile list (compose apps + standalone);
+  `/api/status` is derived from it.
+- `ui/src/components/Dashboard.jsx`: renders tiles from `/api/dashboard`;
+  `CREDENTIAL_APPS` lists apps with a "Show login" button.
 
 Standalone apps without a compose project go in `STANDALONE_APPS` in
-`api/server.js`: `portainer` (kind `docker`) and `ollama` (kind `systemd`, a native
+`api/standalone-apps.js` (label, icon, port, protocol, loginNote): `portainer` (kind `docker`) and `ollama` (kind `systemd`, a native
 service on the host already serving 11434, installed by
 `ansible/playbooks/install-ollama.yml` - do not deploy the Docker Ollama next
-to it). They are controlled with `docker ...` / `systemctl ...`; skip step 1 and
-the `appDirs` maps for them.
+to it). They are controlled with `docker ...` / `systemctl ...`.
 
 Credentials: `/api/app/:name/credentials` reads them on demand over SSH (quiet
 mode, not streamed to Socket.IO, never stored in the repo). Sources: Frigate
 (generated password in container logs), Paperless (`PAPERLESS_ADMIN_*` in
 `/srv/paperless/.env`, generated on the server at deploy time with `openssl rand`).
-Apps without a readable login use `loginNote` in `Dashboard.jsx` instead.
+Apps without a readable login use `loginNote` in `api/standalone-apps.js` instead.
 
 ## Rules
 
