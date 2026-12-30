@@ -41,6 +41,26 @@
     mode: "0640"
     force: false
 
+- name: Ensure the Frigate database directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/frigate
+    state: directory
+
+- name: Read the Frigate config
+  ansible.builtin.slurp:
+    src: /srv/frigate/config/config.yml
+  register: frigate_config
+  no_log: true
+
+- name: Point an existing Frigate config at the database directory
+  ansible.builtin.blockinfile:
+    path: /srv/frigate/config/config.yml
+    block: |
+      database:
+        path: /db/frigate.db
+    backup: true
+  when: (frigate_config.content | b64decode) is not search('(?m)^database:')
+
 - name: Copy the ONNX model build context
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../docker/frigate/model/"

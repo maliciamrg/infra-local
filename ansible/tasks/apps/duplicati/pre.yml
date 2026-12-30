@@ -1,0 +1,27 @@
+---
+# Duplicati needs a 0700 data folder, which the SMB share under /srv cannot provide.
+- name: Ensure the Duplicati data directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/duplicati
+    state: directory
+    mode: "0700"
+
+- name: Look for old and migrated Duplicati server databases
+  ansible.builtin.stat:
+    path: "{{ item }}/Duplicati/Duplicati-server.sqlite"
+  loop:
+    - /srv/duplicati/data
+    - /mnt/BigBoy/Database/duplicati
+  register: duplicati_databases
+
+- name: Refuse to start Duplicati empty while old data has not been copied
+  ansible.builtin.assert:
+    that:
+      - >-
+        not duplicati_databases.results[0].stat.exists
+        or duplicati_databases.results[1].stat.exists
+    fail_msg: >-
+      Copy the existing Duplicati data first, on the Ubuntu server:
+      docker stop duplicati &&
+      cp -r --preserve=timestamps /srv/duplicati/data/. /mnt/BigBoy/Database/duplicati/
+      (scheduled or overdue backups may run once Duplicati starts again).

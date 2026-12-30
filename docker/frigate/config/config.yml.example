@@ -1,6 +1,9 @@
 mqtt:
   enabled: false
 
+database:
+  path: /db/frigate.db
+
 ffmpeg:
   hwaccel_args: preset-nvidia
 

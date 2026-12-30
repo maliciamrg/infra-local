@@ -44,6 +44,13 @@ repository `.env` first: changing them does not update an existing database.
   from `ansible/templates/frigate.env.j2`. **Migration:** an old container
   named `frigate` from the previous playbook must be removed once
   (`docker rm -f frigate`); `/srv/frigate` data is kept.
+- Frigate's SQLite database is in `/mnt/BigBoy/Database/frigate` (NFS),
+  because file locks fail on the SMB-mounted `/srv` (`database is locked`).
+  A config without a `database:` section gets one, with a backup.
+- Duplicati's data is in `/mnt/BigBoy/Database/duplicati` (NFS), because it
+  refuses the 0755 permissions forced by SMB. **Migration:** its pre hook stops
+  the deployment until `/srv/duplicati/data` is copied there (the failure
+  message gives the commands). Scheduled or overdue backups may run on restart.
 - Optional hooks: `ansible/tasks/apps/<app>/pre.yml` runs before the Compose
   files are copied and `post.yml` after `docker compose up`. An app without
   them is deployed by the common `compose-project-apply.yml` only. A
