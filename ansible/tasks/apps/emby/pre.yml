@@ -1,0 +1,26 @@
+---
+# Emby runs as a non-root user and uses SQLite; the SMB share under /srv allows neither.
+- name: Ensure the Emby config directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/emby
+    state: directory
+
+- name: Look for old and migrated Emby libraries
+  ansible.builtin.stat:
+    path: "{{ item }}/data/library.db"
+  loop:
+    - /srv/emby/config
+    - /mnt/BigBoy/Database/emby
+  register: emby_libraries
+
+- name: Refuse to start Emby empty while the old library has not been copied
+  ansible.builtin.assert:
+    that:
+      - >-
+        not emby_libraries.results[0].stat.exists
+        or emby_libraries.results[1].stat.exists
+    fail_msg: >-
+      Copy the existing Emby config first, on the Ubuntu server:
+      docker stop emby &&
+      cp -r --preserve=timestamps /srv/emby/config/. /mnt/BigBoy/Database/emby/ &&
+      chown -R 1000:1000 /mnt/BigBoy/Database/emby

@@ -54,6 +54,9 @@ repository `.env` first: changing them does not update an existing database.
 - Paperless-AI's data is in `/mnt/BigBoy/Database/paperless-ai` for the same
   SMB locking reason as Frigate; its pre hook also requires copying
   `/srv/paperless-ai/data` first.
+- Emby's config is in `/mnt/BigBoy/Database/emby`, owned by UID/GID 1000
+  (`EMBY_UID`, `EMBY_GID`); its pre hook requires copying `/srv/emby/config`
+  first.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB

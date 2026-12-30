@@ -5,9 +5,14 @@ services:
     image: emby/embyserver:latest
     container_name: emby
     restart: unless-stopped
+    environment:
+      UID: "${EMBY_UID:-1000}"
+      GID: "${EMBY_GID:-1000}"
+      GIDLIST: "${EMBY_GIDLIST:-100}"
     ports:
       - "${APP_PORT:?Set APP_PORT}:8096"
     volumes:
-      - '/srv/emby/config:/config'
+      # Not under /srv: the SMB share is read-only for non-root users and breaks SQLite.
+      - '${EMBY_CONFIG_DIR:-/mnt/BigBoy/Database/emby}:/config'
       - '/srv/emby/cache:/cache'
       - '/mnt/BigBoy/Videoclub:/media'
