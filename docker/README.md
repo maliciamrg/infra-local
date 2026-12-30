@@ -57,6 +57,10 @@ repository `.env` first: changing them does not update an existing database.
 - Emby's config is in `/mnt/BigBoy/Database/emby`, owned by UID/GID 1000
   (`EMBY_UID`, `EMBY_GID`); its pre hook requires copying `/srv/emby/config`
   first.
+- SickChill's data (container path `/data`) is in
+  `/mnt/BigBoy/Database/sickchill`; it runs as root (`PUID=0`, `PGID=0`) to
+  write to the SMB media folders. Its pre hook requires copying
+  `/srv/sickchill/config` first.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB

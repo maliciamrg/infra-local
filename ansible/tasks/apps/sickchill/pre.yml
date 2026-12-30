@@ -1,0 +1,25 @@
+---
+# SickChill keeps SQLite databases, so its data lives on NFS rather than the SMB-mounted /srv.
+- name: Ensure the SickChill data directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/sickchill
+    state: directory
+
+- name: Look for old and migrated SickChill databases
+  ansible.builtin.stat:
+    path: "{{ item }}/sickchill.db"
+  loop:
+    - /srv/sickchill/config
+    - /mnt/BigBoy/Database/sickchill
+  register: sickchill_databases
+
+- name: Refuse to start SickChill empty while the old database has not been copied
+  ansible.builtin.assert:
+    that:
+      - >-
+        not sickchill_databases.results[0].stat.exists
+        or sickchill_databases.results[1].stat.exists
+    fail_msg: >-
+      Copy the existing SickChill data first, on the Ubuntu server:
+      docker stop sickchill &&
+      cp -r --preserve=timestamps /srv/sickchill/config/. /mnt/BigBoy/Database/sickchill/
