@@ -31,7 +31,11 @@ services:
       - "${APP_PORT:-${PAPERLESS_PORT:?Set APP_PORT or PAPERLESS_PORT}}:8000"
     environment:
       PAPERLESS_REDIS: redis://broker:6379
-      PAPERLESS_DBHOST: db
+      # Set PAPERLESS_DBHOST= (empty) to use db.sqlite3 in the data directory.
+      PAPERLESS_DBHOST: "${PAPERLESS_DBHOST-db}"
+      # 0 (root) is needed when media is on an SMB share mounted as root.
+      USERMAP_UID: "${USERMAP_UID:-1000}"
+      USERMAP_GID: "${USERMAP_GID:-1000}"
       PAPERLESS_DBNAME: "${PAPERLESS_DB_NAME:-paperless}"
       PAPERLESS_DBUSER: "${PAPERLESS_DB_USER:-paperless}"
       PAPERLESS_DBPASS: "${PAPERLESS_DB_PASSWORD:?Définir PAPERLESS_DB_PASSWORD dans .env}"

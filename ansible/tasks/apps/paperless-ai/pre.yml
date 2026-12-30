@@ -1,0 +1,25 @@
+---
+# SQLite locking fails on the SMB share under /srv, so the data lives on NFS.
+- name: Ensure the Paperless-AI data directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/paperless-ai
+    state: directory
+
+- name: Look for old and migrated Paperless-AI data
+  ansible.builtin.stat:
+    path: "{{ item }}/documents.db"
+  loop:
+    - /srv/paperless-ai/data
+    - /mnt/BigBoy/Database/paperless-ai
+  register: paperless_ai_databases
+
+- name: Refuse to start Paperless-AI empty while old data has not been copied
+  ansible.builtin.assert:
+    that:
+      - >-
+        not paperless_ai_databases.results[0].stat.exists
+        or paperless_ai_databases.results[1].stat.exists
+    fail_msg: >-
+      Copy the existing Paperless-AI data first, on the Ubuntu server:
+      docker stop paperless-ai &&
+      cp -r --preserve=timestamps /srv/paperless-ai/data/. /mnt/BigBoy/Database/paperless-ai/

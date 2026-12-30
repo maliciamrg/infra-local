@@ -51,6 +51,13 @@ repository `.env` first: changing them does not update an existing database.
   refuses the 0755 permissions forced by SMB. **Migration:** its pre hook stops
   the deployment until `/srv/duplicati/data` is copied there (the failure
   message gives the commands). Scheduled or overdue backups may run on restart.
+- Paperless-AI's data is in `/mnt/BigBoy/Database/paperless-ai` for the same
+  SMB locking reason as Frigate; its pre hook also requires copying
+  `/srv/paperless-ai/data` first.
+- Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
+  `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
+  `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB
+  media share.
 - Optional hooks: `ansible/tasks/apps/<app>/pre.yml` runs before the Compose
   files are copied and `post.yml` after `docker compose up`. An app without
   them is deployed by the common `compose-project-apply.yml` only. A

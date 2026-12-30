@@ -13,6 +13,7 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:3000"
     volumes:
-      - /srv/paperless-ai/data:/app/data
+      # Not under /srv: SQLite locking fails on that SMB share.
+      - "${PAPERLESS_AI_DATA_DIR:-/mnt/BigBoy/Database/paperless-ai}:/app/data"
     extra_hosts:
       - "host.docker.internal:host-gateway"
