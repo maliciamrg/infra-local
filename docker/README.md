@@ -82,7 +82,9 @@ repository `.env` first: changing them does not update an existing database.
      add the Immich integration with `http://<server>:2283` and an API key.
   Recognition uses Frigate's low-resolution detect stream, so faces must be
   close to the camera. Immich uploads go to `/mnt/DataSafe/Photo/immich-upload`,
-  its database to `/mnt/BigBoy/Database/immich`.
+  its database to `/mnt/BigBoy/Database/immich`. Immich does not support a database
+  on a network share; `IGNORE_DATABASE_FSTYPE=true` bypasses its check, so enable
+  Immich's database backups (they are written to the upload folder).
 - Jenkins (`:8090`) comes with a `jenkins-worker` container (label `docker`,
   2 executors), registered by `worker.groovy`; the controller runs no builds.
   The worker uses the host Docker socket, so **anyone who can edit a job has

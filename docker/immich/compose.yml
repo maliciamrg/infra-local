@@ -41,8 +41,12 @@ services:
       POSTGRES_USER: "${DB_USERNAME:-postgres}"
       POSTGRES_DB: "${DB_DATABASE_NAME:-immich}"
       POSTGRES_INITDB_ARGS: --data-checksums
+      # Immich refuses network filesystems by default. The database is kept on the
+      # NFS share by choice: not supported upstream, so back it up.
+      IGNORE_DATABASE_FSTYPE: "true"
     volumes:
-      - /mnt/BigBoy/Database/immich:/var/lib/postgresql/data
+      # PostgreSQL 18+ images keep data in a versioned subdirectory of this path.
+      - /mnt/BigBoy/Database/immich:/var/lib/postgresql
     shm_size: 128mb
 volumes:
   immich_cache:
