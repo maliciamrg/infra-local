@@ -1,4 +1,4 @@
-x-dashboard: { label: Thunderbird, icon: "✉️", protocol: https }
+x-dashboard: { label: Thunderbird, icon: "📧", protocol: https }
 
 services:
   thunderbird:
@@ -7,14 +7,16 @@ services:
     restart: unless-stopped
     shm_size: 1gb
     environment:
+      # 0 (root) is needed to write indexes on the root-owned SMB mail share.
       PUID: "${PUID:?Set PUID}"
       PGID: "${PGID:?Set PGID}"
       TZ: "${TZ:-Etc/UTC}"
-      CUSTOM_USER: "${CUSTOM_USER:?Set CUSTOM_USER}"
-      PASSWORD: "${PASSWORD:?Set PASSWORD}"
+      CUSTOM_USER: "${THUNDERBIRD_USER:?Set THUNDERBIRD_USER}"
+      PASSWORD: "${THUNDERBIRD_PASSWORD:?Set THUNDERBIRD_PASSWORD}"
     ports:
       - "${APP_PORT:?Set APP_PORT}:3001"
     volumes:
-      - thunderbird_config:/config
-volumes:
-  thunderbird_config:
+      # The profile holds SQLite databases, so it must not be on the SMB-mounted /srv.
+      - "${THUNDERBIRD_PROFILE_DIR:-/mnt/BigBoy/Database/thunderbird}:/config"
+      # Writable: deleting or moving mail in Thunderbird changes the archive.
+      - "${MAIL_ARCHIVE_DIR:-/mnt/Ssd1to/Mail}:/mail"

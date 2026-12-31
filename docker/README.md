@@ -65,6 +65,11 @@ repository `.env` first: changing them does not update an existing database.
   `/srv/<app>/config`; downloads are under `/mnt/BigBoy/Videoclub/00-Tmp` and
   they run as root. Empty login variables mean no login for Transmission and
   the `nzbget.conf` login for NZBGet.
+- Thunderbird (`https://<server>:3011`, self-signed certificate) reads the mail
+  archive in `/mnt/Ssd1to/Mail` as its Local Folders. The mount is writable, so
+  deleting mail deletes it from the archive. Its profile is in
+  `/mnt/BigBoy/Database/thunderbird`; the login is in the git-ignored
+  `docker/thunderbird/.env`. Outlook `.pst` files cannot be opened.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB

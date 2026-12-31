@@ -1,0 +1,38 @@
+---
+# Preconfigure a new profile so that "Local Folders" is the mail archive.
+- name: Ensure the Thunderbird profile directory exists
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/thunderbird/.thunderbird/archive
+    state: directory
+
+- name: Seed the Thunderbird profile without replacing an existing one
+  ansible.builtin.copy:
+    dest: "/mnt/BigBoy/Database/thunderbird/.thunderbird/{{ item.name }}"
+    content: "{{ item.content }}"
+    force: false
+  loop:
+    - name: profiles.ini
+      content: |
+        [General]
+        StartWithLastProfile=1
+        Version=2
+
+        [Profile0]
+        Name=archive
+        IsRelative=1
+        Path=archive
+        Default=1
+    - name: archive/user.js
+      content: |
+        user_pref("mail.accountmanager.accounts", "account1");
+        user_pref("mail.accountmanager.localfoldersserver", "server1");
+        user_pref("mail.account.account1.server", "server1");
+        user_pref("mail.server.server1.type", "none");
+        user_pref("mail.server.server1.hostname", "Local Folders");
+        user_pref("mail.server.server1.userName", "nobody");
+        user_pref("mail.server.server1.name", "Mail archive");
+        user_pref("mail.server.server1.directory", "/mail");
+        user_pref("mail.shell.checkDefaultClient", false);
+        user_pref("mail.provider.suppress_dialog_on_startup", true);
+  loop_control:
+    label: "{{ item.name }}"
