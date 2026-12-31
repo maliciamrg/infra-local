@@ -1,0 +1,84 @@
+# Home Assistant package: remembers who Double Take recognised last.
+# Copy to <HA config>/packages/double_take.yaml, add to configuration.yaml
+#   homeassistant:
+#     packages: !include_dir_named packages
+# and restart Home Assistant. Needs the MQTT integration.
+# It reads Double Take's retained state topics, so the last recognition is shown
+# again after a restart. Images are fetched by Home Assistant from Double Take.
+template:
+  - trigger:
+      - trigger: mqtt
+        topic: homeassistant/sensor/double-take/+/state
+    conditions:
+      # Only person topics carry "match"; skip retained messages older than what is shown.
+      - "{{ trigger.payload_json.match is defined }}"
+      - >-
+        {{ as_timestamp(trigger.payload_json.timestamp, 0) >=
+           as_timestamp(state_attr('sensor.double_take_last_person', 'seen_at'), 0) }}
+    sensor:
+      - name: Double Take last person
+        unique_id: double_take_last_person
+        icon: mdi:face-recognition
+        state: "{{ trigger.payload_json.match.name }}"
+        attributes:
+          camera: "{{ trigger.payload_json.camera }}"
+          confidence: "{{ trigger.payload_json.match.confidence }}"
+          seen_at: "{{ trigger.payload_json.timestamp }}"
+          # Newest first, one line per person and camera event.
+          history: >-
+            {% set p = trigger.payload_json %}
+            {% set entry = {'id': p.id, 'name': p.match.name, 'camera': p.camera,
+                            'confidence': p.match.confidence, 'at': p.timestamp} %}
+            {% set old = this.attributes.get('history', []) if this else [] %}
+            {% set ns = namespace(items=[entry]) %}
+            {% for h in old %}
+              {% if not (h.id == entry.id and h.name == entry.name) %}
+                {% set ns.items = ns.items + [h] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.items[:10] }}
+    image:
+      - name: Double Take last face
+        unique_id: double_take_last_face
+        url: "http://192.168.1.35:3020/api/storage/matches/{{ trigger.payload_json.match.filename }}?box=true"
+
+  # Last recognition of each person, kept in one attribute so new people need no edit.
+  - trigger:
+      - trigger: mqtt
+        topic: homeassistant/sensor/double-take/+/state
+    conditions:
+      - "{{ trigger.payload_json.match is defined }}"
+    sensor:
+      - name: Double Take people
+        unique_id: double_take_people
+        icon: mdi:account-group
+        state: >-
+          {% set old = this.attributes.get('people', {}) if this else {} %}
+          {{ (old.keys() | list + [trigger.payload_json.match.name]) | unique | list | count }}
+        attributes:
+          people: >-
+            {% set p = trigger.payload_json %}
+            {% set old = this.attributes.get('people', {}) if this else {} %}
+            {% set prev = old.get(p.match.name) %}
+            {% if prev and as_timestamp(prev.at) > as_timestamp(p.timestamp) %}
+              {{ dict(old) }}
+            {% else %}
+              {{ dict(old, **{p.match.name: {'at': p.timestamp, 'camera': p.camera,
+                   'confidence': p.match.confidence, 'filename': p.match.filename}}) }}
+            {% endif %}
+
+  - trigger:
+      - trigger: mqtt
+        topic: homeassistant/sensor/double-take/unknown/state
+    sensor:
+      - name: Double Take last unknown
+        unique_id: double_take_last_unknown
+        icon: mdi:account-question
+        device_class: timestamp
+        state: "{{ trigger.payload_json.timestamp }}"
+        attributes:
+          camera: "{{ trigger.payload_json.camera }}"
+    image:
+      - name: Double Take last unknown face
+        unique_id: double_take_last_unknown_face
+        url: "http://192.168.1.35:3020/api/storage/matches/{{ trigger.payload_json.unknown.filename }}?box=true"

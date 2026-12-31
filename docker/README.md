@@ -72,6 +72,7 @@ repository `.env` first: changing them does not update an existing database.
   `docker/thunderbird/.env`. Outlook `.pst` files cannot be opened.
 - Face recognition: deploy `frigate` and `compreface` first, then
   `double-take`; `immich` is independent (photo library only, not cameras).
+  See [how they work together](../wiki/wiki.md).
   1. Add `mqtt_user`, `mqtt_password` (and `mqtt_host`) to `local-secrets.yml`,
      then redeploy `frigate`; its pre hook enables MQTT.
   2. In CompreFace (`:8020`), sign up, create a Recognition service, put its API

@@ -32,6 +32,17 @@ go2rtc:
     tapo_tc71_main: "rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.1.27:554/stream1"
     tapo_tc71_sub: "rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.1.27:554/stream2"
 
+# Frigate leaves detection off by default. Snapshots are used by Double Take.
+detect:
+  enabled: true
+
+objects:
+  track:
+    - person
+
+snapshots:
+  enabled: true
+
 cameras:
   dome01:
     ffmpeg:

@@ -1,4 +1,4 @@
-x-dashboard: { label: Thunderbird, icon: "📧", protocol: https }
+x-dashboard: { label: Thunderbird, icon: "📧", protocol: https, status_codes: "401" }
 
 services:
   thunderbird:

@@ -1,4 +1,4 @@
-x-dashboard: { label: Jenkins, icon: "🏗️" }
+x-dashboard: { label: Jenkins, icon: "🏗️", status_codes: "403" }
 
 services:
   jenkins:

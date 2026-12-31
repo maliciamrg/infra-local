@@ -25,6 +25,7 @@ sections:
       - title: Portainer
         icon: "🐳"
         url: {{ ('https://' ~ dashy_host ~ ':9443') | to_json }}
+        statusCheckAllowInsecure: true
       - title: Ollama
         icon: "🤖"
         url: {{ ('http://' ~ dashy_host ~ ':11434') | to_json }}
@@ -35,4 +36,10 @@ sections:
       - title: {{ app.title | to_json }}
         icon: {{ app.icon | to_json }}
         url: {{ app.url | to_json }}
+{% if app.url.startswith('https://') %}
+        statusCheckAllowInsecure: true
+{% endif %}
+{% if app.accept_codes %}
+        statusCheckAcceptCodes: {{ app.accept_codes | to_json }}
+{% endif %}
 {% endfor %}

@@ -41,6 +41,7 @@
       {{ dashy_apps | default([]) + [{
            'title': (dashy_compose['x-dashboard'] | default({})).label | default(dashy_name | replace('-', ' ') | title),
            'icon': (dashy_compose['x-dashboard'] | default({})).icon | default('📦'),
-           'url': (dashy_compose['x-dashboard'] | default({})).protocol | default('http') ~ '://' ~ dashy_host ~ ':' ~ dashy_port
-         }] }}
+           'url': (dashy_compose['x-dashboard'] | default({})).protocol | default('http') ~ '://'            ~ dashy_host ~ ':' ~ dashy_port,
+                      'accept_codes': (dashy_compose['x-dashboard'] | default({})).status_codes | default('') | string
+                    }] }}
   when: dashy_port | string | length > 0 and not dashy_loopback

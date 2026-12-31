@@ -1,4 +1,4 @@
-x-dashboard: { label: MQTT Explorer, icon: "📡" }
+x-dashboard: { label: MQTT Explorer, icon: "📡", status_codes: "401" }
 
 services:
   mqtt-explorer:

@@ -1,0 +1,222 @@
+# Home Assistant dashboard for Frigate (built-in cards only).
+# Settings > Dashboards > Add dashboard > New dashboard from scratch, then
+# open it, Edit > three dots > Raw configuration editor, and paste this file.
+# Entity names are the Frigate integration defaults; check them under
+# Developer tools > States if a card says "Entity not found".
+title: Cameras
+views:
+  - title: Live
+    path: live
+    icon: mdi:cctv
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Doorbell
+            icon: mdi:doorbell-video
+          - type: picture-entity
+            entity: camera.reolink_doorbell_poe
+            camera_view: live
+            show_state: false
+            show_name: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: binary_sensor.reolink_doorbell_poe_person_occupancy
+            name: Person
+          - type: tile
+            entity: sensor.reolink_doorbell_poe_person_count
+            name: Count
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dome
+            icon: mdi:cctv
+          - type: picture-entity
+            entity: camera.dome01
+            camera_view: live
+            show_state: false
+            show_name: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: binary_sensor.dome01_person_occupancy
+            name: Person
+          - type: tile
+            entity: sensor.dome01_person_count
+            name: Count
+      - type: grid
+        cards:
+          - type: heading
+            heading: Garage
+            icon: mdi:garage
+          - type: picture-entity
+            entity: camera.garage
+            camera_view: live
+            show_state: false
+            show_name: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: binary_sensor.garage_person_occupancy
+            name: Person
+          - type: tile
+            entity: sensor.garage_person_count
+            name: Count
+      - type: grid
+        cards:
+          - type: heading
+            heading: Tapo
+            icon: mdi:webcam
+          - type: picture-entity
+            entity: camera.tapo_tc71
+            camera_view: live
+            show_state: false
+            show_name: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: binary_sensor.tapo_tc71_person_occupancy
+            name: Person
+          - type: tile
+            entity: sensor.tapo_tc71_person_count
+            name: Count
+
+  - title: People
+    path: people
+    icon: mdi:account-eye
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Last person seen
+          - type: picture-entity
+            entity: image.reolink_doorbell_poe_person
+            name: Doorbell
+          - type: picture-entity
+            entity: image.dome01_person
+            name: Dome
+          - type: picture-entity
+            entity: image.garage_person
+            name: Garage
+          - type: picture-entity
+            entity: image.tapo_tc71_person
+            name: Tapo
+      - type: grid
+        cards:
+          # These entities come from home-assistant-double-take.yaml.
+          - type: heading
+            heading: Last recognised face
+            icon: mdi:face-recognition
+          - type: picture-entity
+            entity: image.double_take_last_face
+            show_name: false
+            show_state: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: sensor.double_take_last_person
+            name: Who
+            state_content: [state, camera, last_changed]
+            grid_options: { columns: full }
+          - type: markdown
+            title: History
+            grid_options: { columns: full }
+            content: >-
+              {% for h in state_attr('sensor.double_take_last_person', 'history') or [] %}
+              - **{{ h.name }}**: {{ h.camera }}, {{ h.confidence }} %,
+              {{ as_timestamp(h.at) | timestamp_custom('%d/%m %H:%M') }}
+              {% else %}
+              Nobody recognised yet.
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: By person
+            icon: mdi:account-group
+          # The pictures are loaded by your browser, so it must reach port 3020.
+          - type: markdown
+            grid_options: { columns: full }
+            content: >-
+              {% set people = state_attr('sensor.double_take_people', 'people') or {} %}
+              {% for name, p in people.items() | sort(attribute='1.at', reverse=true) %}
+
+              ### {{ name }}
+
+              {{ as_timestamp(p.at) | timestamp_custom('%d/%m %H:%M') }}
+              on {{ p.camera }}, {{ p.confidence }} %
+
+              ![{{ name }}](http://192.168.1.35:3020/api/storage/matches/{{ p.filename }}?box=true)
+
+              {% else %}
+
+              Nobody recognised yet.
+
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Last unknown face
+            icon: mdi:account-question
+          - type: picture-entity
+            entity: image.double_take_last_unknown_face
+            show_name: false
+            show_state: false
+            grid_options: { columns: full }
+          - type: tile
+            entity: sensor.double_take_last_unknown
+            name: Seen
+            state_content: [state, camera]
+            grid_options: { columns: full }
+          - type: button
+            name: Train faces
+            icon: mdi:account-plus
+            tap_action:
+              action: url
+              url_path: http://192.168.1.35:3020
+          - type: button
+            name: Recordings
+            icon: mdi:filmstrip
+            tap_action:
+              action: navigate
+              navigation_path: /media-browser/browser
+          - type: button
+            name: Open Frigate
+            icon: mdi:open-in-new
+            tap_action:
+              action: url
+              url_path: https://192.168.1.35:8971
+
+  - title: Controls
+    path: controls
+    icon: mdi:tune
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Doorbell
+          - { type: tile, entity: switch.reolink_doorbell_poe_detect, name: Detection }
+          - { type: tile, entity: switch.reolink_doorbell_poe_recordings, name: Recording }
+          - { type: tile, entity: switch.reolink_doorbell_poe_snapshots, name: Snapshots }
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dome
+          - { type: tile, entity: switch.dome01_detect, name: Detection }
+          - { type: tile, entity: switch.dome01_recordings, name: Recording }
+          - { type: tile, entity: switch.dome01_snapshots, name: Snapshots }
+      - type: grid
+        cards:
+          - type: heading
+            heading: Garage
+          - { type: tile, entity: switch.garage_detect, name: Detection }
+          - { type: tile, entity: switch.garage_recordings, name: Recording }
+          - { type: tile, entity: switch.garage_snapshots, name: Snapshots }
+      - type: grid
+        cards:
+          - type: heading
+            heading: Tapo
+          - { type: tile, entity: switch.tapo_tc71_detect, name: Detection }
+          - { type: tile, entity: switch.tapo_tc71_recordings, name: Recording }
+          - { type: tile, entity: switch.tapo_tc71_snapshots, name: Snapshots }

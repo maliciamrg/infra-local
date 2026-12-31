@@ -12,7 +12,9 @@ the API, UI, `deploy-selected.yml` or Dashy: creating the folder is enough.
 
 1. Create `docker/<app>/compose.yml`:
    - Add a top-level `x-dashboard:` block before `services:`
-     (`label`, `icon`, and `protocol: https` only if the app serves HTTPS).
+     (`label`, `icon`, `protocol: https` only if the app serves HTTPS, and
+     `status_codes: "401"` if its front page answers with a login error, so
+     Dashy does not show it red).
    - `container_name` must equal the folder name; `restart: unless-stopped`.
    - Publish the web port as `"${APP_PORT:?set APP_PORT}:<internal>"` (the
      first published port is used for the Open link and the Dashy entry).
