@@ -1,0 +1,6 @@
+---
+# MariaDB sets the ownership of its directory itself on first start.
+- name: Ensure the Firefly III database directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/firefly-iii
+    state: directory

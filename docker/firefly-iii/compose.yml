@@ -31,7 +31,7 @@ services:
       MYSQL_USER: firefly
       MYSQL_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD}"
     volumes:
-      - database:/var/lib/mysql
+      - /mnt/BigBoy/Database/firefly-iii:/var/lib/mysql
   cron:
     image: alpine:3
     restart: unless-stopped
@@ -43,5 +43,4 @@ services:
     depends_on:
       - firefly-iii
 volumes:
-  database:
   uploads:

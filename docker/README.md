@@ -89,6 +89,9 @@ repository `.env` first: changing them does not update an existing database.
   root on the server**: keep it on the LAN with trusted users only. The home is
   in `/mnt/BigBoy/Database/jenkins`, workspaces in `/var/lib/jenkins-agent`. The
   first-login password is in `secrets/initialAdminPassword` in the home.
+- Firefly III (`:8030`) keeps MariaDB in `/mnt/BigBoy/Database/firefly-iii`
+  and uploads in a local named volume; its secrets are in the git-ignored
+  `docker/firefly-iii/.env`.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB
