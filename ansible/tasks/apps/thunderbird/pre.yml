@@ -22,6 +22,12 @@
         IsRelative=1
         Path=archive
         Default=1
+
+        # Without this, Thunderbird ignores the profile above and creates its own.
+        # The hash identifies the image's install path, /usr/lib/thunderbird.
+        [InstallFDC34C9F024745EB]
+        Default=archive
+        Locked=1
     - name: archive/user.js
       content: |
         user_pref("mail.accountmanager.accounts", "account1");
