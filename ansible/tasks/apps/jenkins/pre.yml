@@ -1,0 +1,21 @@
+---
+- name: Ensure the Jenkins directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0750"
+  loop:
+    - /mnt/BigBoy/Database/jenkins
+    - /mnt/BigBoy/Database/jenkins/agent
+    - /mnt/BigBoy/Database/jenkins/init.groovy.d
+    - /var/lib/jenkins-agent
+
+- name: Install the worker registration script
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../docker/jenkins/worker.groovy"
+    dest: /mnt/BigBoy/Database/jenkins/init.groovy.d/worker.groovy
+    owner: "1000"
+    group: "1000"
+    mode: "0640"

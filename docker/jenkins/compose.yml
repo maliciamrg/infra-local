@@ -8,6 +8,32 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:8080"
     volumes:
-      - jenkins_home:/var/jenkins_home
-volumes:
-  jenkins_home:
+      # Jenkins needs permissions and symlinks, which the SMB-mounted /srv does not provide.
+      - /mnt/BigBoy/Database/jenkins:/var/jenkins_home
+
+  jenkins-worker:
+    container_name: jenkins-worker
+    image: infra-local/jenkins-worker:1
+    build:
+      dockerfile_inline: |
+        FROM docker:cli AS docker
+        FROM jenkins/inbound-agent:latest-jdk21
+        COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+        COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+    restart: unless-stopped
+    depends_on: [jenkins]
+    # The secret file is written by the controller on its first start.
+    entrypoint: [sh, -c, "until [ -s /run/agent/secret ]; do sleep 5; done; exec jenkins-agent"]
+    environment:
+      JENKINS_URL: http://jenkins:8080/
+      JENKINS_AGENT_NAME: worker
+      JENKINS_SECRET: "@/run/agent/secret"
+      JENKINS_WEB_SOCKET: "true"
+      JENKINS_AGENT_WORKDIR: /var/lib/jenkins-agent
+    # Access to the host Docker socket is equivalent to root on the server.
+    group_add: ["${DOCKER_GID:?Set DOCKER_GID}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /mnt/BigBoy/Database/jenkins/agent:/run/agent:ro
+      # Same path inside and outside, so builds can bind-mount their workspace.
+      - /var/lib/jenkins-agent:/var/lib/jenkins-agent
