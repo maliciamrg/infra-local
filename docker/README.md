@@ -70,6 +70,19 @@ repository `.env` first: changing them does not update an existing database.
   deleting mail deletes it from the archive. Its profile is in
   `/mnt/BigBoy/Database/thunderbird`; the login is in the git-ignored
   `docker/thunderbird/.env`. Outlook `.pst` files cannot be opened.
+- Face recognition: deploy `frigate` and `compreface` first, then
+  `double-take`; `immich` is independent (photo library only, not cameras).
+  1. Add `mqtt_user`, `mqtt_password` (and `mqtt_host`) to `local-secrets.yml`,
+     then redeploy `frigate`; its pre hook enables MQTT.
+  2. In CompreFace (`:8020`), sign up, create a Recognition service, put its API
+     key in `compreface_api_key`, then deploy `double-take` (`:3020`) and set
+     its password on first visit. The CompreFace image runs on CPU.
+  3. Home Assistant: add the Frigate integration (HACS) with
+     `https://<server>:8971`; Double Take sensors appear through MQTT discovery;
+     add the Immich integration with `http://<server>:2283` and an API key.
+  Recognition uses Frigate's low-resolution detect stream, so faces must be
+  close to the camera. Immich uploads go to `/mnt/DataSafe/Photo/immich-upload`,
+  its database to `/mnt/BigBoy/Database/immich`.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB
@@ -142,9 +155,6 @@ security, or compatibility with existing data. The user must provision media,
 download and backup source mounts explicitly; none of them touches TrueNAS.
 
 ## Applications non disponibles
-
-Les projets dans `not_ready/` (Jenkins, Double Take, Firefly III, Immich,
-Thunderbird, Transmission, NZBGet) ne sont pas propos?s au d?ploiement.
 
 - **Watchtower** : le projet [containrrr/watchtower](https://github.com/containrrr/watchtower)
   est archivé et n'est plus maintenu. Aucune configuration de déploiement n'est fournie.

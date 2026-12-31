@@ -5,9 +5,23 @@ services:
     image: skrashevich/double-take:latest
     container_name: double-take
     restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Europe/Paris}"
+      CONFIG_PATH: /config
+      SECRETS_PATH: /config
     ports:
-      - "127.0.0.1:${APP_PORT:?Set APP_PORT}:3000"
+      - "${APP_PORT:?Set APP_PORT}:3000"
     volumes:
-      - double_take_data:/.storage
-volumes:
-  double_take_data:
+      - /srv/double-take/config:/config
+      # SQLite and face images; must not be on an SMB/CIFS share.
+      - /mnt/BigBoy/Database/double-take:/.storage
+    # Frigate and CompreFace must be deployed first.
+    networks: [default, frigate, compreface]
+
+networks:
+  frigate:
+    name: infra-frigate_default
+    external: true
+  compreface:
+    name: infra-compreface_default
+    external: true

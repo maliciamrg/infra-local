@@ -1,0 +1,13 @@
+---
+- name: Check that the photo share is mounted
+  ansible.builtin.command:
+    argv: [mountpoint, -q, /mnt/DataSafe/Photo]
+  changed_when: false
+
+- name: Ensure the Immich upload and database directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /mnt/DataSafe/Photo/immich-upload
+    - /mnt/BigBoy/Database/immich

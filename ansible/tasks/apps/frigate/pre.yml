@@ -61,6 +61,21 @@
     backup: true
   when: (frigate_config.content | b64decode) is not search('(?m)^database:')
 
+- name: Enable MQTT in an existing Frigate config once a broker login is set
+  ansible.builtin.replace:
+    path: /srv/frigate/config/config.yml
+    regexp: '(?m)^mqtt:\r?\n  enabled: false[ \t]*$'
+    replace: |-
+      mqtt:
+        enabled: true
+        host: {{ mqtt_host | default('192.168.1.105') }}
+        user: "{FRIGATE_MQTT_USER}"
+        password: "{FRIGATE_MQTT_PASSWORD}"
+    backup: true
+  when:
+    - mqtt_user | default('') | length > 0
+    - mqtt_password | default('') | length > 0
+
 - name: Copy the ONNX model build context
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../docker/frigate/model/"

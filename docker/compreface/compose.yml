@@ -1,0 +1,12 @@
+x-dashboard: { label: CompreFace, icon: "🙂" }
+
+services:
+  compreface:
+    image: exadel/compreface:1.2.0
+    container_name: compreface
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:?set APP_PORT}:80"
+    volumes:
+      # Embedded PostgreSQL: faces and API keys.
+      - /mnt/BigBoy/Database/compreface:/var/lib/postgresql/data

@@ -1,0 +1,6 @@
+---
+- name: Restart Double Take to load changed secrets
+  ansible.builtin.command:
+    argv: [docker, restart, double-take]
+  changed_when: true
+  when: double_take_secrets is changed

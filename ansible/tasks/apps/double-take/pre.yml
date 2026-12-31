@@ -1,0 +1,50 @@
+---
+- name: Require the MQTT broker login in local-secrets.yml
+  ansible.builtin.assert:
+    that:
+      - mqtt_user | default('') | length > 0
+      - mqtt_password | default('') | length > 0
+    fail_msg: Add mqtt_user and mqtt_password to local-secrets.yml (see local-secrets.example.yml).
+  no_log: true
+
+- name: Ensure the Double Take directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /srv/double-take/config
+    - /mnt/BigBoy/Database/double-take
+
+- name: Write the Double Take secrets
+  ansible.builtin.copy:
+    dest: /srv/double-take/config/secrets.yml
+    content: |
+      mqtt_user: {{ mqtt_user | to_json }}
+      mqtt_password: {{ mqtt_password | to_json }}
+      compreface_api_key: {{ compreface_api_key | default('') | to_json }}
+  register: double_take_secrets
+  no_log: true
+
+- name: Seed the Double Take config without replacing an existing one
+  ansible.builtin.copy:
+    dest: /srv/double-take/config/config.yml
+    force: false
+    content: |
+      # The UI is published on the LAN; set its password on first visit.
+      auth: true
+
+      mqtt:
+        host: {{ mqtt_host | default('192.168.1.105') }}
+        username: !secret mqtt_user
+        password: !secret mqtt_password
+
+      frigate:
+        url: http://frigate:5000
+
+      detectors:
+        compreface:
+          url: http://compreface:80
+          key: !secret compreface_api_key
+
+      time:
+        timezone: Europe/Paris

@@ -15,11 +15,19 @@ services:
       - /etc/localtime:/etc/localtime:ro
     depends_on: [redis, database]
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1-cuda
+    container_name: immich-machine-learning
     restart: unless-stopped
     env_file: .env
     volumes:
       - model_cache:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
   redis:
     image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
     restart: unless-stopped
@@ -34,9 +42,8 @@ services:
       POSTGRES_DB: "${DB_DATABASE_NAME:-immich}"
       POSTGRES_INITDB_ARGS: --data-checksums
     volumes:
-      - immich_database:/var/lib/postgresql/data
+      - /mnt/BigBoy/Database/immich:/var/lib/postgresql/data
     shm_size: 128mb
 volumes:
-  immich_database:
   immich_cache:
   model_cache:

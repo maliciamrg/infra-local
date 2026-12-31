@@ -1,0 +1,5 @@
+---
+- name: Ensure the CompreFace database directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/compreface
+    state: directory
