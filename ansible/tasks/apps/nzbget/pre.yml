@@ -1,0 +1,10 @@
+---
+# NZBGet has no database, so its config stays in /srv/nzbget/config.
+- name: Ensure the NZBGet config and download directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /srv/nzbget/config
+    - /mnt/BigBoy/Videoclub/00-Tmp/nzbget
+    - /mnt/BigBoy/Videoclub/00-Tmp/sickchill

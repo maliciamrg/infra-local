@@ -6,16 +6,16 @@ services:
     container_name: nzbget
     restart: unless-stopped
     environment:
+      # 0 (root) is needed to write to the root-owned SMB media share.
       PUID: "${PUID:?Set PUID}"
       PGID: "${PGID:?Set PGID}"
       TZ: "${TZ:-Etc/UTC}"
-      NZBGET_USER: "${NZBGET_USER:?Set NZBGET_USER}"
-      NZBGET_PASS: "${NZBGET_PASS:?Set NZBGET_PASS}"
+      # Leave empty to keep the login stored in nzbget.conf.
+      NZBGET_USER: "${NZBGET_USER:-}"
+      NZBGET_PASS: "${NZBGET_PASS:-}"
     ports:
       - "${APP_PORT:?Set APP_PORT}:6789"
     volumes:
-      - nzbget_config:/config
-      - nzbget_downloads:/downloads
-volumes:
-  nzbget_config:
-  nzbget_downloads:
+      - "${NZBGET_CONFIG_DIR:-/srv/nzbget/config}:/config"
+      - /mnt/BigBoy/Videoclub/00-Tmp/nzbget:/downloads
+      - /mnt/BigBoy/Videoclub/00-Tmp/sickchill:/sickchill_downloads

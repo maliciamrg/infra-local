@@ -61,6 +61,10 @@ repository `.env` first: changing them does not update an existing database.
   `/mnt/BigBoy/Database/sickchill`; it runs as root (`PUID=0`, `PGID=0`) to
   write to the SMB media folders. Its pre hook requires copying
   `/srv/sickchill/config` first.
+- Transmission and NZBGet have no database, so their config stays in
+  `/srv/<app>/config`; downloads are under `/mnt/BigBoy/Videoclub/00-Tmp` and
+  they run as root. Empty login variables mean no login for Transmission and
+  the `nzbget.conf` login for NZBGet.
 - Paperless `.env` options: an empty `PAPERLESS_DBHOST=` uses the existing
   `db.sqlite3` in `PAPERLESS_DATA_DIR` instead of Postgres, and
   `USERMAP_UID=0` / `USERMAP_GID=0` run it as root to write to a root-owned SMB

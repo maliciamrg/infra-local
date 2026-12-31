@@ -1,0 +1,12 @@
+---
+# Transmission has no database, so its config stays in /srv/transmission/config.
+- name: Ensure the Transmission config and download directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /srv/transmission/config
+    - /mnt/BigBoy/Videoclub/00-Tmp/transmission/downloads
+    - /mnt/BigBoy/Videoclub/00-Tmp/transmission/script
+    - /mnt/BigBoy/Videoclub/00-Tmp/transmission/watch
+    - /mnt/BigBoy/Videoclub/00-Tmp/sickchill

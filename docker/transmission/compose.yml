@@ -6,16 +6,20 @@ services:
     container_name: transmission
     restart: unless-stopped
     environment:
+      # 0 (root) is needed to write to the root-owned SMB media share.
       PUID: "${PUID:?Set PUID}"
       PGID: "${PGID:?Set PGID}"
       TZ: "${TZ:-Etc/UTC}"
-      USER: "${TRANSMISSION_USER:?Set TRANSMISSION_USER}"
-      PASS: "${TRANSMISSION_PASSWORD:?Set TRANSMISSION_PASSWORD}"
+      # Leave both empty for no web login.
+      USER: "${TRANSMISSION_USER:-}"
+      PASS: "${TRANSMISSION_PASSWORD:-}"
     ports:
-      - "${APP_PORT:?Set APP_PORT}:9091"
+      - "${APP_PORT:?Set APP_PORT}:30096" # rpc-port in settings.json
+      - "50413:50413"
+      - "50413:50413/udp"
     volumes:
-      - transmission_config:/config
-      - transmission_downloads:/downloads
-volumes:
-  transmission_config:
-  transmission_downloads:
+      - "${TRANSMISSION_CONFIG_DIR:-/srv/transmission/config}:/config"
+      - /mnt/BigBoy/Videoclub/00-Tmp/transmission/downloads:/downloads
+      - /mnt/BigBoy/Videoclub/00-Tmp/transmission/script:/script
+      - /mnt/BigBoy/Videoclub/00-Tmp/transmission/watch:/watch
+      - /mnt/BigBoy/Videoclub/00-Tmp/sickchill:/sickchill_downloads
