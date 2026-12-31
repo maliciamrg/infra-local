@@ -30,8 +30,8 @@
     dest: /srv/double-take/config/config.yml
     force: false
     content: |
-      # The UI is published on the LAN; set its password on first visit.
-      auth: true
+      # No login: anyone on the LAN can open the UI. Do not expose it to the internet.
+      auth: false
 
       mqtt:
         host: {{ mqtt_host | default('192.168.1.105') }}

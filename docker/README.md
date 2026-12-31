@@ -75,8 +75,9 @@ repository `.env` first: changing them does not update an existing database.
   1. Add `mqtt_user`, `mqtt_password` (and `mqtt_host`) to `local-secrets.yml`,
      then redeploy `frigate`; its pre hook enables MQTT.
   2. In CompreFace (`:8020`), sign up, create a Recognition service, put its API
-     key in `compreface_api_key`, then deploy `double-take` (`:3020`) and set
-     its password on first visit. The CompreFace image runs on CPU.
+     key in `compreface_api_key`, then deploy `double-take` (`:3020`). Its login
+     is disabled (`auth: false`), so anyone on the LAN can open it. The CompreFace
+     image runs on CPU.
   3. Home Assistant: add the Frigate integration (HACS) with
      `https://<server>:8971`; Double Take sensors appear through MQTT discovery;
      add the Immich integration with `http://<server>:2283` and an API key.
