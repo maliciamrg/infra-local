@@ -43,8 +43,8 @@ save snapshots. Frigate keeps the recordings with motion for 7 days.
 
 ## Setup
 
-Status on 31 December 2026: CompreFace is connected to Double Take, but **nobody
-is trained yet**. The `garage` camera shows no image.
+Status on 31 December 2026: CompreFace is connected to Double Take and one
+person (`romain`) is trained. The `garage` camera shows no image.
 
 ### 1. Connect CompreFace (done; needed again after a reinstall)
 
@@ -66,30 +66,72 @@ it compares new faces with them.
 - Vary the angle, lighting, glasses and hats.
 - Add some images taken by your own cameras; they help the most.
 
-**Option A: from Double Take (recommended)**
+**What each part does**
 
-1. Open `http://192.168.1.35:3020` and go to **Train**.
-2. Enter the person's name, for example `alice`, and upload the photos.
+| Part | Job |
+| --- | --- |
+| Frigate | Detects a person and takes the picture |
+| Double Take | Sends it to CompreFace, shows matches, publishes names |
+| CompreFace | Finds the face and decides who it is |
 
-Use lower-case names without spaces: the name is used in MQTT topics.
+Double Take does not replace CompreFace: without it you get no names.
 
-**Option B: from camera events**
+**Option A: from your camera images (recommended)**
 
 1. Walk in front of a camera, facing it.
-2. In Double Take, open **Matches**.
-3. Select the good images of that person and train them under their name.
+2. Open `http://192.168.1.35:3020` and go to **Train**. Add the person's name if
+   it is not listed. Use lower-case names without spaces: the name is used in
+   MQTT topics.
+3. Go to **Matches**, tick clear images of that person (including ones marked
+   `unknown`), choose the name and click **Train**.
+
+Skip blurry or tiny faces (around 50 pixels wide is small) and images of
+someone else.
+
+**Option B: upload photos**
+
+In **Train**, choose the name and upload the photos.
 
 **Option C: directly in CompreFace**
 
 Open `http://192.168.1.35:8020`, your application, the Recognition service, then
-**Manage collection**. Add a subject (the name) and its photos. Double Take's
-Train page does not list photos added this way.
+**Manage collection**. Add a subject (the name) and its photos.
+
+**CompreFace and Double Take do not sync**
+
+| Photo added in | Used for recognition | Visible in Double Take **Train** |
+| --- | --- | --- |
+| CompreFace | Yes | No |
+| Double Take | Yes (sent to CompreFace) | Yes |
+
+Prefer Double Take, so there is one place to manage photos and a copy of each.
+Use exactly the same name in both.
+
+A person added only in CompreFace is not listed in **Train**. Add the name
+there, or create it on the server:
+
+```bash
+curl -X POST http://127.0.0.1:3020/api/filesystem/folders/<name>
+```
+
+The new name shows no photos; the CompreFace ones are still used.
+
+> **Warning:** for such a person, do not use **Untrain** or **Retrain** in
+> Double Take. It can delete all their faces in CompreFace, including those
+> added there, and cannot restore them.
+
+**Photos with several people**
+
+Use one face per training photo; CompreFace normally rejects several. Crop to
+one face, with a small margin, and upload it. A match image cannot be cropped in
+Double Take: download it, crop it, upload it. In camera images, several people
+can still be recognised at once.
 
 **Check the result**
 
-Walk in front of a camera and look at **Matches**. For a wrong or weak match,
-train that image under the right name. Remove blurry or wrong training photos:
-they make results worse.
+Walk in front of a camera and look at **Matches**. A face scoring under 40 % is
+`unknown`: train that image under the right name, or add better photos. Remove
+blurry or wrong training photos, as they make results worse.
 
 ### 3. Home Assistant
 
