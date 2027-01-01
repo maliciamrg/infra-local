@@ -135,11 +135,14 @@ the check does not manage these projects.
 - **Emby**: official image, initially without media mounts or GPU access. Add
   reviewed paths and permissions; bridge networking does not provide all DLNA
   discovery features.
-- **Gatus**: set `GATUS_CONFIG_DIR` to an existing absolute Ubuntu directory
-  containing an operator-reviewed `config.yaml`. Configure endpoints and storage
-  according to [Gatus documentation](https://github.com/TwiN/gatus). The data
-  volume is available at `/data`; persistence requires configuring a storage
-  backend in Gatus.
+- **Gatus**: its Ansible pre-deployment hook generates `/srv/gatus/config/config.yaml`
+  from every published Compose app in `docker/*/compose.yml`, using each app's
+  `x-dashboard` label, protocol and expected status codes. It skips Gatus itself,
+  loopback-only ports and projects without a resolvable published port. HTTPS
+  checks accept self-signed certificates, matching the existing LAN services.
+  Status history is persisted in `/srv/gatus/data` using SQLite. Redeploy Gatus
+  after changing an app's port or dashboard metadata to regenerate the checks;
+  see [Gatus documentation](https://github.com/TwiN/gatus) for additional options.
 - **Paperless AI**: `clusterzx/paperless-ai`; configure Paperless-ngx and the
   chosen AI provider in its setup wizard. Grant only the necessary token
   permissions and review document privacy before using a cloud provider.

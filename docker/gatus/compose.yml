@@ -8,6 +8,6 @@ services:
     ports:
       - "${APP_PORT:?Set APP_PORT}:8080"
     volumes:
-      - "${GATUS_CONFIG_DIR:?Set GATUS_CONFIG_DIR}:/config:ro"
+      - /srv/gatus/config:/config:ro
+      - /srv/gatus/data:/data
       - /srv/gatus/ssl:/ssl:ro
-

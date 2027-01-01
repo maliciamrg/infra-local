@@ -1,0 +1,60 @@
+- name: Read the project definition and environment
+  ansible.builtin.set_fact:
+    gatus_name: "{{ gatus_compose_path | dirname | basename }}"
+    gatus_compose: "{{ lookup('ansible.builtin.file', gatus_compose_path) | from_yaml }}"
+    gatus_env: "{{ dict((lookup('ansible.builtin.file', (gatus_compose_path | dirname) ~ '/.env', errors='ignore') | default('', true) | string) | regex_findall('(?m)^(\\w+)=(\\S*)\\s*$')) }}"
+  no_log: true
+
+- name: Find the primary service
+  ansible.builtin.set_fact:
+    gatus_services: "{{ gatus_compose.services.values() | list }}"
+  no_log: true
+
+- name: Resolve its first published port
+  ansible.builtin.set_fact:
+    gatus_spec: >-
+      {{ (gatus_services | selectattr('container_name', 'defined') | selectattr('container_name', 'equalto', gatus_name) | list | first
+          | default(gatus_services | first)).ports | default([]) | first | default('') }}
+  no_log: true
+
+- name: Resolve the published port syntax
+  ansible.builtin.set_fact:
+    gatus_loopback: "{{ gatus_spec is string and gatus_spec is match('^127\\.0\\.0\\.1:') }}"
+    gatus_published: >-
+      {{ gatus_spec.published | string if gatus_spec is mapping else
+         gatus_spec | string | regex_replace('^(?:\d+\.\d+\.\d+\.\d+:)?(.*):\d+(?:/\w+)?$', '\1') }}
+  no_log: true
+
+- name: Resolve the configured host port
+  ansible.builtin.set_fact:
+    gatus_port: >-
+      {{ gatus_published if gatus_published is match('^\d+$') else
+         (gatus_published | regex_findall('\$\{(\w+)') | select('in', gatus_env) | map('extract', gatus_env)
+          | select('match', '^\d+$') | list + (gatus_published | regex_findall(':-(\d+)\}'))) | first | default('') }}
+    gatus_protocol: "{{ (gatus_compose['x-dashboard'] | default({})).protocol | default('http') }}"
+    gatus_status_codes: "{{ ((gatus_compose['x-dashboard'] | default({})).status_codes | default('200', true) | string | regex_findall('\\d{3}')) }}"
+  no_log: true
+
+- name: Validate configured expected response codes
+  ansible.builtin.assert:
+    that:
+      - gatus_status_codes | length > 0
+      - gatus_status_codes | map('int') | select('lt', 100) | list | length == 0
+      - gatus_status_codes | map('int') | select('gt', 599) | list | length == 0
+      - gatus_protocol in ['http', 'https']
+    fail_msg: "Invalid Gatus endpoint metadata in docker/{{ gatus_name }}/compose.yml."
+  when: gatus_port | string | length > 0 and not gatus_loopback and gatus_name != 'gatus'
+
+- name: Add the project endpoint
+  ansible.builtin.set_fact:
+    gatus_endpoints: >-
+      {{ gatus_endpoints + [{
+           'name': (gatus_compose['x-dashboard'] | default({})).label | default(gatus_name | replace('-', ' ') | title),
+           'group': 'Applications',
+           'url': gatus_protocol ~ '://' ~ gatus_host ~ ':' ~ gatus_port,
+           'interval': '1m',
+           'conditions': ['[STATUS] == ' ~ (gatus_status_codes | join(' || [STATUS] == '))],
+           'client': {'insecure': gatus_protocol == 'https'}
+         }] }}
+  when: gatus_port | string | length > 0 and not gatus_loopback and gatus_name != 'gatus'
+  no_log: true

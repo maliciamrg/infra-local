@@ -1,0 +1,40 @@
+- name: Discover the Compose projects in the repository
+  ansible.builtin.find:
+    paths: "{{ playbook_dir }}/../../docker"
+    patterns: compose.yml
+    recurse: true
+  register: gatus_projects
+  delegate_to: localhost
+  become: false
+
+- name: Initialize generated endpoints and resolve the server address
+  ansible.builtin.set_fact:
+    gatus_endpoints: []
+    gatus_host: "{{ ansible_host | default(inventory_hostname) }}"
+
+- name: Describe each project
+  ansible.builtin.include_tasks: entry.yml
+  loop: "{{ gatus_projects.files | map(attribute='path') | sort | list }}"
+  loop_control:
+    loop_var: gatus_compose_path
+    label: "{{ gatus_compose_path | dirname | basename }}"
+
+- name: Ensure Gatus configuration and data directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_user | default(omit) }}"
+    group: "{{ ansible_user | default(omit) }}"
+    mode: "0755"
+  loop:
+    - /srv/gatus/config
+    - /srv/gatus/data
+
+- name: Write the repository-generated Gatus configuration
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../templates/gatus-config.yaml.j2"
+    dest: /srv/gatus/config/config.yaml
+    owner: "{{ ansible_user | default(omit) }}"
+    group: "{{ ansible_user | default(omit) }}"
+    mode: "0644"
+    backup: true
