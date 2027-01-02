@@ -140,9 +140,13 @@ the check does not manage these projects.
   `x-dashboard` label, protocol and expected status codes. It skips Gatus itself,
   loopback-only ports and projects without a resolvable published port. HTTPS
   checks accept self-signed certificates, matching the existing LAN services.
-  Status history is persisted in `/srv/gatus/data` using SQLite. Redeploy Gatus
-  after changing an app's port or dashboard metadata to regenerate the checks;
-  see [Gatus documentation](https://github.com/TwiN/gatus) for additional options.
+  SQLite status history is stored in `/mnt/BigBoy/Database/gatus` (NFS), rather
+  than the SMB-mounted `/srv/gatus/data`. The old database is left untouched
+  and is not copied automatically; if the new directory is empty, history
+  starts fresh. The database share must be mounted, and NFS locking must work.
+  Redeploy Gatus after changing an app's port or dashboard metadata to regenerate
+  the checks; see [Gatus documentation](https://github.com/TwiN/gatus) for
+  additional options.
 - **Paperless AI**: `clusterzx/paperless-ai`; configure Paperless-ngx and the
   chosen AI provider in its setup wizard. Grant only the necessary token
   permissions and review document privacy before using a cloud provider.

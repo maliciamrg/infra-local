@@ -19,16 +19,23 @@
     loop_var: gatus_compose_path
     label: "{{ gatus_compose_path | dirname | basename }}"
 
-- name: Ensure Gatus configuration and data directories exist
+- name: Ensure the Gatus configuration directory exists
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: /srv/gatus/config
     state: directory
     owner: "{{ ansible_user | default(omit) }}"
     group: "{{ ansible_user | default(omit) }}"
     mode: "0755"
-  loop:
-    - /srv/gatus/config
-    - /srv/gatus/data
+
+- name: Check that the database share is mounted
+  ansible.builtin.command:
+    argv: [mountpoint, -q, /mnt/BigBoy/Database]
+  changed_when: false
+
+- name: Ensure the Gatus database directory exists on the NFS share
+  ansible.builtin.file:
+    path: /mnt/BigBoy/Database/gatus
+    state: directory
 
 - name: Write the repository-generated Gatus configuration
   ansible.builtin.template:
